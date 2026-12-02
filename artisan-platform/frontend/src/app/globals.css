@@ -1,0 +1,318 @@
+@import url("https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap");
+@import "tailwindcss";
+
+/* ============================================================
+   نظام تصميم "Artisan" — الهوية المعتمدة (نفس الصفحة الرئيسية)
+   أخضر أساسي | بني ذهبي للأزرار المهمة | خلفية كريمية | نص بنّي داكن
+   ============================================================ */
+:root {
+  --brand-primary: #285746; /* الأخضر الأساسي (الأزرار الرئيسية والروابط) */
+  --brand-primary-dark: #204837; /* أغمق للتحويم */
+  --brand-accent: #865627; /* البني (الأزرار المهمة والشارات) */
+  --brand-accent-dark: #70451f; /* بني غامق */
+  --brand-gold: #c9911f; /* الذهبي (الشارات والنجوم والتنبيهات) */
+  --brand-gold-dark: #a9761a; /* ذهبي غامق */
+  --brand-surface: #fffaf3; /* خلفية الصفحة الكريمية */
+  --brand-sand: #f2e5d0; /* تدرّج فاتح (التحويم والخلفيات الناعمة) */
+  --brand-card: #ffffff; /* خلفية الكروت */
+  --brand-ink: #29231d; /* لون النص */
+  --brand-ink-strong: #211c17; /* العناوين الكبيرة */
+  --brand-muted: #786b5f; /* نص ثانوي */
+  --brand-line: #eadbc8; /* الحدود والفواصل */
+}
+
+@theme inline {
+  /* ألوان دلالية جاهزة للاستخدام في كل المشروع */
+  --color-primary: var(--brand-primary);
+  --color-primary-dark: var(--brand-primary-dark);
+  --color-accent: var(--brand-accent);
+  --color-accent-dark: var(--brand-accent-dark);
+  --color-gold: var(--brand-gold);
+  --color-gold-dark: var(--brand-gold-dark);
+  --color-surface: var(--brand-surface);
+  --color-sand: var(--brand-sand);
+  --color-card: var(--brand-card);
+  --color-ink: var(--brand-ink);
+  --color-ink-strong: var(--brand-ink-strong);
+  --color-muted: var(--brand-muted);
+  --color-line: var(--brand-line);
+  --color-background: var(--brand-surface);
+  --color-foreground: var(--brand-ink);
+
+  --font-sans: "Cairo", "Segoe UI", Tahoma, "Noto Naskh Arabic", "Geeza Pro", system-ui, sans-serif;
+
+  /* ------------------------------------------------------------------
+     إعادة تعيين ألوان المشروع القديمة على الهوية الجديدة
+     (فتتبدّل الألوان في كل الصفحات دفعة واحدة بدون لمس المنطق أو التخطيط)
+     ------------------------------------------------------------------ */
+
+  /* الأزرق القديم -> الأخضر الأساسي (الهيدر والروابط والأزرار) */
+  --color-blue-50: var(--brand-sand);
+  --color-blue-100: #f5e9d8;
+  --color-blue-200: #e6d3b3;
+  --color-blue-400: var(--brand-primary);
+  --color-blue-500: var(--brand-primary);
+  --color-blue-600: var(--brand-primary);
+  --color-blue-700: var(--brand-primary);
+  --color-blue-800: var(--brand-primary-dark);
+  --color-blue-900: var(--brand-ink-strong);
+
+  /* الأخضر -> أخضر للقبول/التوثيق، وأخضر فاتح لشارة "موثوق" */
+  --color-green-50: #eef3f0;
+  --color-green-100: #e6f0e9;
+  --color-green-500: var(--brand-primary);
+  --color-green-600: var(--brand-primary);
+  --color-green-700: var(--brand-primary-dark);
+  --color-green-800: #275d3d;
+
+  /* البرتقالي القديم -> البني للأزرار المهمة، والذهبي للتنبيهات العاجلة */
+  --color-orange-50: var(--brand-sand);
+  --color-orange-100: #f5e9d8;
+  --color-orange-500: var(--brand-gold);
+  --color-orange-600: var(--brand-accent);
+  --color-orange-700: var(--brand-accent-dark);
+  --color-orange-800: #5d3a18;
+
+  /* الكهرماني -> الذهبي (النجوم والمهلة) */
+  --color-amber-50: #fbf1de;
+  --color-amber-100: #fbeed6;
+  --color-amber-500: var(--brand-gold);
+  --color-amber-600: var(--brand-gold-dark);
+  --color-amber-800: #8a6a1f;
+  --color-amber-900: #6e531a;
+
+  /* الرمادي -> درجات دافئة متناسقة مع الخلفية + لون النص */
+  --color-gray-50: var(--brand-surface);
+  --color-gray-100: #f4ece0;
+  --color-gray-200: var(--brand-line);
+  --color-gray-300: #ddcfba;
+  --color-gray-400: #a49686;
+  --color-gray-500: var(--brand-muted);
+  --color-gray-600: #6d6154;
+  --color-gray-700: #4a4137;
+  --color-gray-900: var(--brand-ink);
+}
+
+/* ============ الأساسيات ============ */
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--brand-line);
+  }
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    background: var(--brand-surface);
+    color: var(--brand-ink);
+    font-family: var(--font-sans);
+    font-weight: 400;
+  }
+}
+
+/* ============ الخطوط (Cairo): العناوين 800 / العناوين الصغيرة 700 / النص 400 ============ */
+/* العناوين الكبيرة */
+h1,
+h2 {
+  font-weight: 800;
+}
+/* العناوين الصغيرة */
+h3,
+h4,
+h5,
+h6 {
+  font-weight: 700;
+}
+@layer base {
+  /* لون العناوين: بنّي داكن (زي الصفحة الرئيسية). أي عنوان له لون خاص بيفضل زي ما هو */
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    color: var(--brand-ink-strong);
+  }
+}
+/* في التلفون: خط أكبر شوية عشان يكون واضح */
+@media (max-width: 640px) {
+  html {
+    font-size: 17px;
+  }
+}
+
+/* ============ الأزرار: شكل موحّد + حركة ناعمة وسريعة ============ */
+button {
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease,
+    background-color 0.3s ease,
+    color 0.3s ease;
+}
+button:not(.rounded-full) {
+  border-radius: 0.75rem;
+}
+/* التحويم: ترتفع 1px بظل هادي (بدون تكبير) */
+button:not(:disabled):hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 18px rgb(40 87 70 / 18%);
+}
+/* الضغط: تنزل 1px */
+button:not(:disabled):active {
+  transform: translateY(1px);
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* ============ الكروت: أبيض، حواف 20px، ظل ناعم، ترتفع 4px عند التحويم ============ */
+.card {
+  background: var(--brand-card);
+  border-radius: 20px;
+  box-shadow: 0 12px 34px rgb(54 37 20 / 6%);
+  transition:
+    transform 0.25s ease,
+    box-shadow 0.25s ease;
+}
+.card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 18px 38px rgb(54 37 20 / 12%);
+}
+/* تطبيق تلقائي على كل الكروت البيضاء في المشروع */
+[class*="bg-white"][class*="shadow"] {
+  border-radius: 20px;
+  box-shadow: 0 12px 34px rgb(54 37 20 / 6%);
+  transition:
+    transform 0.25s ease,
+    box-shadow 0.25s ease,
+    background-color 0.3s ease,
+    color 0.3s ease,
+    border-color 0.3s ease;
+}
+[class*="bg-white"][class*="shadow"]:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 18px 38px rgb(54 37 20 / 12%);
+}
+
+/* ============ الحركة (Fade In / Fade Up) ============ */
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.animate-fade-up {
+  animation: fadeUp 0.3s ease backwards;
+}
+.animate-fade-in {
+  animation: fadeIn 0.3s ease backwards;
+}
+
+/* نبضة القلب عند الإعجاب */
+@keyframes heartPop {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.45);
+  }
+  70% {
+    transform: scale(0.9);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.animate-heart {
+  display: inline-block;
+  animation: heartPop 0.4s ease;
+}
+/* العناوين تظهر بحركة Fade In في كل الصفحات */
+h1,
+h2,
+h3 {
+  animation: fadeIn 0.3s ease backwards;
+}
+
+/* ============ Skeleton (شكل التحميل): كروت رمادية بتلمع من اليمين لليسار ============ */
+@keyframes shimmer {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(-100%);
+  }
+}
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--brand-sand);
+}
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.65), transparent);
+  /* لمعة هادية مش سريعة */
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+
+/* ============ Toast (رسائل التنبيه): تنزل من فوق وتختفي ============ */
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateY(-16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.animate-toast {
+  animation: toastIn 0.3s ease backwards;
+}
+
+/* ============================================================
+   حركات دقيقة (Micro Animations) — خفيفة وسريعة وتشتغل في التلفون
+   ============================================================ */
+
+/* التنقّل: عند دخول أي صفحة جديدة المحتوى يجي من تحت لفوق (0.3 ثانية) */
+main {
+  animation: fadeUp 0.3s ease backwards;
+}
+
+/* الصور: تكبر شوية عند التحويم جوة الكرت (ما تطلع برة) */
+img {
+  transition: transform 0.4s ease;
+}
+/* الصور المستقلة (زي صور الأعمال) لها حواف مدورة وتكبر لوحدها */
+img[class*="rounded"]:hover {
+  transform: scale(1.04);
+}
+/* الصور جوة الحاويات المقصوصة تكبر جوة حدودها بدون ما تطلع برة الكرت */
+[class*="overflow-hidden"]:hover img,
+.card:hover img {
+  transform: scale(1.05);
+}
+
+/* القلب: يتحوّل بسلاسة بين الرمادي (إلغاء الإعجاب) والأحمر */
+svg {
+  transition:
+    fill 0.3s ease,
+    stroke 0.3s ease;
+}

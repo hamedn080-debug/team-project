@@ -1,0 +1,22 @@
+---
+description: "قواعد خاصة بواجهة Next.js (App Router) والتعامل مع الـ API"
+globs: ["frontend/**/*.tsx", "frontend/**/*.ts"]
+alwaysApply: true
+---
+
+# قواعد الواجهة الأمامية (Next.js)
+
+## Next.js App Router
+- **المسارات:** أي رابط (URL) في المتصفح يجب أن يكون له مجلد مطابق داخل `frontend/src/app/`. مثال: الرابط `/artisan-dashboard` يتطلب وجود ملف `frontend/src/app/artisan-dashboard/page.tsx`.
+- **المكونات التفاعلية:** أي مكون يستخدم `useState` أو `useEffect` أو `useRouter` **يجب** أن يبدأ بـ `'use client';` في أول سطر.
+- **الروابط الديناميكية:** لاستخدام `useParams` (مثل `/chat/[orderId]`)، يجب تغليف المكون بـ `<Suspense>` أو وضع `export const instant = false` لتجنب أخطاء Next.js.
+
+## الاتصال بالـ API
+- **المكتبة:** نستخدم `axios` عبر `frontend/src/lib/api.ts`.
+- **التوكن:** يتم إرفاق التوكن تلقائياً عبر `interceptors` في `api.ts`. لا داعي لإضافته يدوياً في كل طلب.
+- **Socket.io:** نستخدم `socket.io-client`. عند الاتصال، تأكد من إرسال `userId` عبر حدث `join_artisan` (للحرفي) أو `join_chat` (للمحادثة).
+
+## التصميم (UI)
+- **اللغة:** الواجهة بالعربية (RTL). استخدم `dir="rtl"` في العناصر الرئيسية.
+- **التنسيق:** استخدم Tailwind CSS فقط. لا تكتب CSS مخصص إلا للضرورة القصوى.
+- **المكونات:** حافظ على البساطة. الأزرار الأساسية بلون برتقالي (`bg-orange-600`)، وأزرار النجاح بلون أخضر (`bg-green-600`).

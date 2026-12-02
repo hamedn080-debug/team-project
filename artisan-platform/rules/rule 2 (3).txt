@@ -1,0 +1,24 @@
+---
+description: "قواعد خاصة بالخادم (Backend) وقاعدة البيانات (Prisma 7 + Supabase)"
+globs: ["backend/**/*.ts"]
+alwaysApply: true
+---
+
+# قواعد الخادم وقاعدة البيانات
+
+## Prisma 7 (مهم جداً)
+- **الاتصال:** نحن نستخدم `@prisma/adapter-pg` و `pg` في `backend/src/utils/prisma.ts`. لا تقترح تغييره إلى `PrismaClient` العادي.
+- **الملفات:** ملف `schema.prisma` موجود في `backend/prisma/schema.prisma`. ملف الإعدادات `prisma.config.ts` موجود في جذر `backend`.
+- **التعديلات:** عند إضافة حقل جديد (مثل `artisanId`)، تأكد من تحديث `schema.prisma` ثم تذكيري بتشغيل `npx prisma db push` و `npx prisma generate` من داخل مجلد `backend`.
+
+## المصادقة (Auth)
+- **JWT:** التوكن يُنشأ في `auth.routes.ts` ويُتحقق منه في `middlewares/auth.ts`.
+- **الخطأ الشائع:** خطأ `P2003` (Foreign Key) يحدث عندما يكون `userId` الموجود في التوكن غير موجود في جدول `User`. **دائماً** تحقق من وجود المستخدم قبل محاولة ربطه بجدول آخر (مثل `ServiceRequest`).
+
+## Socket.io
+- **التهيئة:** يتم تهيئة `Socket.io` في `backend/src/index.ts` ويتم تخزينه في `app.set('io', io)`.
+- **الاستخدام في المسارات:** لاستخدام `io` داخل ملفات `routes`، استخدم `const io = req.app.get('io');`.
+- **الأحداث الأساسية:** `new_request` (لإرسال الطلب للحرفي)، `join_chat` و `send_message` (للمحادثة).
+
+## معالجة الأخطاء
+- **دائماً** استخدم `try/catch` في المسارات (Routes) وأعد رسائل خطأ واضحة بالعربية مع `details` (من `err.message`) لتسهيل التشخيص.

@@ -1,0 +1,244 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../node_modules/.prisma/client"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// 1. جدول المستخدمين (العملاء والحرفيين والإدارة)
+model User {
+  id           String   @id @default(uuid())
+  fullName     String
+  phone        String   @unique
+  passwordHash String
+  role         String   @default("CLIENT") // CLIENT, ARTISAN, ADMIN
+  createdAt    DateTime @default(now())
+
+  artisanProfile ArtisanProfile?
+  requests       ServiceRequest[]
+  notifications  AppNotification[]
+  passwordResets PasswordReset[]
+  pwaInstall     PwaInstall?
+  reviewsGiven   Review[]         @relation("Review_reviewerIdToUser")
+  reviewsReceived Review[]        @relation("Review_targetIdToUser")
+}
+
+// 2. جدول طلبات الخدمة
+model ServiceRequest {
+  id          String   @id @default(uuid())
+  clientId    String
+  artisanId   String?
+  serviceType String
+  description String
+  locationLat Float
+  locationLng Float
+  budget      Float?
+  preferredAt DateTime?
+  wave        Int      @default(0)
+  urgent      Boolean  @default(false)
+  // SEARCHING | URGENT | MATCHED | COMPLETED | CANCELLED
+  status      String   @default("SEARCHING")
+  agreedPrice        Float?
+  priceLockedAt      DateTime?
+  // ON_COMPLETION | ELECTRONIC | GUARANTEE
+  settlementMethod   String?
+  // UNSET | PENDING_ACK | ACKNOWLEDGED | HELD | PAID | RELEASED
+  paymentStatus      String    @default("UNSET")
+  ackStatement       String    @default("")
+  clientAckAt        DateTime?
+  artisanAckAt       DateTime?
+  electronicRef      String    @default("")
+  guaranteeReleaseAt DateTime?
+  settledAt          DateTime?
+  createdAt          DateTime  @default(now())
+  matchedAt          DateTime?
+
+  client     User             @relation(fields: [clientId], references: [id])
+  artisan    ArtisanProfile?  @relation(fields: [artisanId], references: [id])
+  offers     RequestOffer[]
+  proposals  PriceProposal[]
+  messages   ChatMessage[]
+  disputes   Dispute[]
+  reviews    Review[]
+}
+
+// رسالة محادثة محفوظة داخل الطلب (نص عادي أو رسالة نظام مؤتمتة بـ senderId = "system").
+model ChatMessage {
+  id         String         @id @default(uuid())
+  requestId  String
+  senderId   String
+  senderName String
+  text       String
+  system     Boolean        @default(false)
+  createdAt  DateTime       @default(now())
+  request    ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([requestId, createdAt])
+}
+
+// تقييم ثنائي ومتبادل: كل طرف يقيّم الآخر مرة واحدة بعد اكتمال الخدمة.
+model Review {
+  id         String         @id
+  requestId  String
+  reviewerId String
+  targetId   String
+  stars      Int
+  comment    String         @default("")
+  createdAt  DateTime       @default(now())
+  request    ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  reviewer   User           @relation("Review_reviewerIdToUser", fields: [reviewerId], references: [id])
+  target     User           @relation("Review_targetIdToUser", fields: [targetId], references: [id])
+
+  @@unique([requestId, reviewerId])
+}
+
+// نزاع مالي مفتوح على طلب، تتوسط فيه الإدارة خلال 24 ساعة.
+model Dispute {
+  id                    String         @id
+  requestId             String
+  openerId              String
+  reason                String
+  // OPEN | RESOLVED | REJECTED
+  status                String         @default("OPEN")
+  decision              String         @default("")
+  decisionNote          String         @default("")
+  previousPaymentStatus String         @default("")
+  openedAt              DateTime       @default(now())
+  deadlineAt            DateTime
+  resolvedAt            DateTime?
+  request               ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([requestId])
+}
+
+// عرض سعر داخل المحادثة. يثبت المبلغ عندما يقبله الطرف الآخر.
+model PriceProposal {
+  id         String         @id @default(uuid())
+  requestId  String
+  proposerId String
+  amount     Float
+  note       String         @default("")
+  // PENDING | ACCEPTED | REJECTED | SUPERSEDED
+  status     String         @default("PENDING")
+  createdAt  DateTime       @default(now())
+  request    ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+}
+
+// عرض موجّه لحرفي واحد ضمن موجة من ثلاثة، وينتهي بعد ثلاث دقائق.
+model RequestOffer {
+  id        String         @id @default(uuid())
+  requestId String
+  artisanId String
+  wave      Int
+  status    String         @default("OFFERED") // OFFERED | ACCEPTED | DECLINED | EXPIRED
+  expiresAt DateTime
+  createdAt DateTime       @default(now())
+  request   ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  artisan   ArtisanProfile @relation(fields: [artisanId], references: [id], onDelete: Cascade)
+
+  @@unique([requestId, artisanId])
+}
+
+// 3. جدول الملف الشخصي للحرفي
+model ArtisanProfile {
+  id                 String   @id @default(uuid())
+  userId             String   @unique
+  specialty          String
+  locationLat        Float    @default(0)
+  locationLng        Float    @default(0)
+  bio                String   @default("")
+  serviceArea        String   @default("أم درمان")
+  availabilityNote   String   @default("")
+  isVerified         Boolean  @default(false)
+  // NONE | PENDING | VERIFIED | REJECTED — الناتج العام فقط، بلا رقم وطني
+  verificationStatus String   @default("NONE")
+  trustScore         Float    @default(0)
+  isTrustedBadge     Boolean  @default(false)
+  availabilityStatus Boolean  @default(true)
+
+  // مكونات درجة الثقة (تُحدَّث آلياً بعد كل عملية)
+  averageRating  Float @default(0)
+  completionRate Float @default(0)
+  repeatHireRate Float @default(0)
+  responseRate   Float @default(0)
+  tenureFactor   Float @default(0)
+
+  user                 User                  @relation(fields: [userId], references: [id])
+  acceptedRequests     ServiceRequest[]
+  portfolioPhotos      PortfolioPhoto[]
+  videos               PortfolioVideo[]
+  verificationRequests VerificationRequest[]
+  offers               RequestOffer[]
+}
+
+// صور معرض الأعمال. الرابط فقط، بلا بيانات هوية.
+model PortfolioPhoto {
+  id        String         @id @default(uuid())
+  artisanId String
+  url       String
+  createdAt DateTime       @default(now())
+  artisan   ArtisanProfile @relation(fields: [artisanId], references: [id], onDelete: Cascade)
+}
+
+// فيديو قصير موثق (15-30 ثانية) يُعرض بعد مراجعة الإدارة.
+model PortfolioVideo {
+  id              String         @id
+  artisanId       String
+  content         Bytes?
+  mimeType        String
+  durationSeconds Int
+  // PENDING | VERIFIED | REJECTED
+  status          String         @default("PENDING")
+  reviewNote      String         @default("")
+  createdAt       DateTime       @default(now())
+  reviewedAt      DateTime?
+  storagePath     String         @default("")
+  artisan         ArtisanProfile @relation(fields: [artisanId], references: [id], onDelete: Cascade)
+}
+
+// طلب توثيق خاص بالإدارة. الرقم الوطني يُمسح بعد القبول أو الرفض.
+model VerificationRequest {
+  id           String         @id @default(uuid())
+  artisanId    String
+  nationalId   String?
+  fullNameOnId String
+  status       String         @default("PENDING") // PENDING | APPROVED | REJECTED
+  reviewNote   String         @default("")
+  createdAt    DateTime       @default(now())
+  reviewedAt   DateTime?
+  artisan      ArtisanProfile @relation(fields: [artisanId], references: [id], onDelete: Cascade)
+}
+
+// إشعار داخل المنصة (بديل/مكمّل لـ Web Push).
+model AppNotification {
+  id        String    @id
+  userId    String
+  title     String
+  body      String
+  requestId String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+// رمز استعادة كلمة المرور (يُخزَّن مُشفَّراً).
+model PasswordReset {
+  id        String    @id
+  userId    String
+  codeHash  String
+  expiresAt DateTime
+  usedAt    DateTime?
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// تتبّع تثبيت تطبيق PWA على الشاشة الرئيسية.
+model PwaInstall {
+  id        String   @id
+  userId    String   @unique
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
