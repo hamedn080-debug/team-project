@@ -21,10 +21,16 @@ dotenv.config();
 const app = express();
 const httpServer = createServer(app);
 
+const allowedOrigins = [
+  'https://team-project-gamma-brown.vercel.app',
+  'http://localhost:3000',
+  'http://localhost:5173',
+];
+
 // إعداد خادم Socket.io للاتصال الفوري
 const io = new Server(httpServer, {
   cors: {
-    origin: process.env.FRONTEND_ORIGIN || 'http://localhost:3000', // عنوان الواجهة الأمامية
+    origin: process.env.FRONTEND_ORIGIN || allowedOrigins, // عنوان الواجهة الأمامية
     methods: ['GET', 'POST']
   }
 });
@@ -46,7 +52,18 @@ io.use((socket, next) => {
 });
 
 // إعداد Middlewares
-app.use(cors());
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.includes(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error('Not allowed by CORS'));
+      }
+    },
+    credentials: true,
+  })
+);
 app.use(express.json());
 
 // تخزين io في التطبيق لاستخدامه في ملفات المسارات (Routes)
