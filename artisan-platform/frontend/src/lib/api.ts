@@ -1,6 +1,9 @@
 import axios from 'axios';
 
-export const API_ORIGIN = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+const isProduction = process.env.NODE_ENV === 'production';
+
+export const API_ORIGIN =
+  process.env.NEXT_PUBLIC_API_URL || (isProduction ? '' : 'http://localhost:5000');
 export const API_BASE = `${API_ORIGIN}/api`;
 
 export const api = axios.create({
