@@ -42,16 +42,28 @@ model ServiceRequest {
   status      String   @default("SEARCHING")
   agreedPrice        Float?
   priceLockedAt      DateTime?
-  // ON_COMPLETION | ELECTRONIC | GUARANTEE
+  // ON_COMPLETION | ELECTRONIC — الدفع يتم مباشرة بين الطرفين، والمنصة لا تحتفظ بأي مبلغ
   settlementMethod   String?
-  // UNSET | PENDING_ACK | ACKNOWLEDGED | HELD | PAID | RELEASED
+  // UNSET | PENDING_ACK | ACKNOWLEDGED | AWAITING_CONFIRMATION | PAID | DISPUTED
   paymentStatus      String    @default("UNSET")
   ackStatement       String    @default("")
   clientAckAt        DateTime?
   artisanAckAt       DateTime?
   electronicRef      String    @default("")
+  // إثبات الدفع: صورة إشعار التحويل يرفعها العميل (خاصة، لا تُعرض إلا للطرفين والإدارة)
+  receiptImage       Bytes?
+  receiptMime        String    @default("")
+  paymentClaimedAt   DateTime?
+  // تأكيد الحرفي أنه استلم المبلغ
+  paymentConfirmedAt DateTime?
+  // عمود قديم من حساب الضمان الملغى، لم يعد مستخدماً
   guaranteeReleaseAt DateTime?
   settledAt          DateTime?
+  // الإلغاء: PRICE_DISAGREEMENT (عدم اتفاق على السعر، لا يؤثر على ثقة الحرفي) | ADMIN
+  cancelKind         String    @default("")
+  cancelReason       String    @default("")
+  cancelledById      String?
+  cancelledAt        DateTime?
   createdAt          DateTime  @default(now())
   matchedAt          DateTime?
 
@@ -100,6 +112,8 @@ model Dispute {
   requestId             String
   openerId              String
   reason                String
+  // PAYMENT_NOT_RECEIVED | WORK_NOT_DONE | WORK_QUALITY | OTHER
+  category              String         @default("OTHER")
   // OPEN | RESOLVED | REJECTED
   status                String         @default("OPEN")
   decision              String         @default("")

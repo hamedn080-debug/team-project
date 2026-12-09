@@ -41,3 +41,17 @@ export const uploadVideo = multer({
     cb(null, true);
   },
 });
+
+// صورة إشعار الدفع تُحفظ في قاعدة البيانات (خاصة، بلا رابط عام) بحد 3 ميجابايت.
+export const uploadReceipt = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 3 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const ok = ['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype);
+    if (!ok) {
+      cb(new Error('يُسمح بصورة JPG أو PNG أو WEBP فقط'));
+      return;
+    }
+    cb(null, true);
+  },
+});

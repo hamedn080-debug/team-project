@@ -16,6 +16,10 @@ type Proposal = {
 };
 
 type Negotiation = {
+  status: string;
+  cancelKind: string;
+  cancelReason: string;
+  cancelledById: string | null;
   budget: number | null;
   agreedPrice: number | null;
   priceLockedAt: string | null;
@@ -34,7 +38,9 @@ type Settlement = {
   clientAcknowledged: boolean;
   artisanAcknowledged: boolean;
   electronicRef: string;
-  guaranteeReleaseAt: string | null;
+  hasReceipt: boolean;
+  paymentClaimedAt: string | null;
+  paymentConfirmedAt: string | null;
   settledAt: string | null;
 };
 
@@ -51,8 +57,10 @@ type DisputeState = {
   dispute: {
     id: string;
     reason: string;
+    categoryLabel: string;
     status: string;
     decision: string | null;
+    decisionLabel: string;
     decisionNote: string | null;
     deadlineAt: string;
     resolvedAt: string | null;
@@ -62,13 +70,48 @@ type DisputeState = {
 const PAYMENT_LABEL: Record<string, string> = {
   UNSET: 'لم تُحدَّد طريقة الدفع بعد',
   PENDING_ACK: 'بانتظار إقرار الطرفين',
-  ACKNOWLEDGED: 'أقرّ الطرفان بالاتفاق',
-  HELD: 'المبلغ محجوز كضمان',
-  PAID: 'تم الدفع واكتملت الخدمة',
-  RELEASED: 'حُرِّر الضمان واكتملت الخدمة',
+  ACKNOWLEDGED: 'بانتظار الدفع',
+  AWAITING_CONFIRMATION: 'بانتظار تأكيد الحرفي للاستلام',
+  PAID: 'استلم الحرفي المبلغ واكتملت الخدمة',
+  DISPUTED: 'موقوف بسبب نزاع مفتوح',
+  // حالات قديمة من نظام الضمان الملغى
+  HELD: 'محجوز (نظام قديم)',
+  RELEASED: 'اكتملت الخدمة',
   REFUNDED: 'أُعيد المبلغ للعميل',
-  DISPUTED: 'مُجمَّد بسبب نزاع مفتوح',
 };
+
+const DISPUTE_CATEGORIES = [
+  { id: 'WORK_NOT_DONE', label: 'الشغل لم يُنفَّذ' },
+  { id: 'WORK_QUALITY', label: 'مشكلة في جودة الشغل' },
+  { id: 'PAYMENT_NOT_RECEIVED', label: 'مشكلة في الدفع' },
+  { id: 'OTHER', label: 'سبب آخر' },
+];
+
+// صورة إشعار الدفع تُجلب بالتوكن (ليست رابطاً عاماً) وتُعرض من الذاكرة.
+function ReceiptImage({ url }: { url: string }) {
+  const [src, setSrc] = useState('');
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let objectUrl = '';
+    api
+      .get(url, { responseType: 'blob' })
+      .then(({ data }) => {
+        objectUrl = URL.createObjectURL(data);
+        setSrc(objectUrl);
+      })
+      .catch(() => setFailed(true));
+    return () => {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [url]);
+  if (failed) return <p className="text-xs text-rose-700">تعذر تحميل صورة الإشعار</p>;
+  if (!src) return <p className="text-xs text-muted">جاري تحميل صورة الإشعار...</p>;
+  return (
+    <a href={src} target="_blank" rel="noreferrer">
+      <img src={src} alt="صورة إشعار الدفع" className="w-full max-h-72 object-contain rounded-lg border border-line bg-white" />
+    </a>
+  );
+}
 
 const money = (value: number) => `${Number(value).toLocaleString('ar-SD')} جنيه`;
 
@@ -100,6 +143,11 @@ function ChatContent() {
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [reference, setReference] = useState('');
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [notReceivedReason, setNotReceivedReason] = useState('');
+  const [showNotReceived, setShowNotReceived] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  const [disputeCategory, setDisputeCategory] = useState('WORK_NOT_DONE');
   const [stars, setStars] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
   const [disputeReason, setDisputeReason] = useState('');
@@ -148,16 +196,22 @@ function ChatContent() {
     }
   }, [orderId]);
 
+  const loadNegotiation = useCallback(async () => {
+    try {
+      const { data } = await api.get(`/requests/${orderId}/price`);
+      setNegotiation(applyMine(data));
+    } catch (err: any) {
+      setNotice(err.response?.data?.error || 'تعذر تحميل المفاوضة');
+    }
+  }, [orderId]);
+
   useEffect(() => {
     if (!localStorage.getItem('token')) {
       router.push('/login');
       return;
     }
 
-    api
-      .get(`/requests/${orderId}/price`)
-      .then(({ data }) => setNegotiation(applyMine(data)))
-      .catch((err) => setNotice(err.response?.data?.error || 'تعذر تحميل المفاوضة'));
+    loadNegotiation();
 
     loadMessages();
     loadSettlement();
@@ -172,15 +226,24 @@ function ChatContent() {
       setNegotiation(applyMine(state));
       loadSettlement();
     });
-    s.on('settlement_update', () => loadSettlement());
+    s.on('settlement_update', () => {
+      loadSettlement();
+      loadDispute();
+      loadReview();
+    });
     s.on('dispute_update', () => {
       loadDispute();
       loadSettlement();
     });
+    s.on('request_update', () => {
+      loadNegotiation();
+      loadSettlement();
+      loadReview();
+    });
     return () => {
       s.disconnect();
     };
-  }, [orderId, router, loadMessages, loadSettlement, loadReview, loadDispute]);
+  }, [orderId, router, loadNegotiation, loadMessages, loadSettlement, loadReview, loadDispute]);
 
   const sendMessage = () => {
     if (!text.trim() || !socket) return;
@@ -246,26 +309,61 @@ function ChatContent() {
     setBusy(true);
     setNotice('');
     try {
-      const { data } = await api.post(`/requests/${orderId}/settlement/pay`, { reference });
+      const form = new FormData();
+      form.append('reference', reference);
+      if (receiptFile) form.append('receipt', receiptFile);
+      const { data } = await api.post(`/requests/${orderId}/settlement/pay`, form);
       setSettlement(data.settlement);
       setReference('');
-      loadReview();
+      setReceiptFile(null);
     } catch (err: any) {
-      setNotice(err.response?.data?.error || 'تعذر تأكيد الدفع');
+      setNotice(err.response?.data?.error || 'تعذر توثيق الدفع');
     } finally {
       setBusy(false);
     }
   };
 
-  const releaseGuarantee = async () => {
+  const confirmReceipt = async () => {
+    if (!window.confirm('هل استلمت المبلغ كاملاً فعلاً؟ بعد التأكيد تكتمل الخدمة.')) return;
     setBusy(true);
     setNotice('');
     try {
-      const { data } = await api.post(`/requests/${orderId}/settlement/release`);
+      const { data } = await api.post(`/requests/${orderId}/settlement/confirm-receipt`);
       setSettlement(data.settlement);
       loadReview();
     } catch (err: any) {
-      setNotice(err.response?.data?.error || 'تعذر تحرير الضمان');
+      setNotice(err.response?.data?.error || 'تعذر تأكيد الاستلام');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const reportNotReceived = async () => {
+    setBusy(true);
+    setNotice('');
+    try {
+      await api.post(`/requests/${orderId}/settlement/not-received`, { reason: notReceivedReason });
+      setNotReceivedReason('');
+      setShowNotReceived(false);
+      loadDispute();
+      loadSettlement();
+    } catch (err: any) {
+      setNotice(err.response?.data?.error || 'تعذر إرسال البلاغ');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancelRequest = async () => {
+    if (!window.confirm('متأكد إنك داير تلغي الطلب؟ ما بتقدر ترجع فيهو.')) return;
+    setBusy(true);
+    setNotice('');
+    try {
+      const { data } = await api.post(`/requests/${orderId}/cancel`, { reason: cancelReason });
+      setNegotiation(applyMine(data.negotiation));
+      setCancelReason('');
+    } catch (err: any) {
+      setNotice(err.response?.data?.error || 'تعذر إلغاء الطلب');
     } finally {
       setBusy(false);
     }
@@ -289,7 +387,7 @@ function ChatContent() {
     setBusy(true);
     setNotice('');
     try {
-      await api.post(`/requests/${orderId}/disputes`, { reason: disputeReason });
+      await api.post(`/requests/${orderId}/disputes`, { reason: disputeReason, category: disputeCategory });
       setDisputeReason('');
       loadDispute();
       loadSettlement();
@@ -308,10 +406,13 @@ function ChatContent() {
   );
   const canChooseMethod =
     user.role === 'CLIENT' && settlement && settlement.paymentStatus === 'UNSET' && !settlement.method;
-  const canReleaseGuarantee = user.role === 'CLIENT';
-  const canConfirmPay = user.role === 'CLIENT';
+  const isClient = user.role === 'CLIENT';
+  const isArtisan = user.role === 'ARTISAN';
+  const cancelled = negotiation?.status === 'CANCELLED';
+  const canCancel = negotiation?.status === 'MATCHED' && !negotiation.locked;
   const openDisputeExists = dispute?.dispute?.status === 'OPEN';
-  const canOpenDispute = Boolean(negotiation?.locked) && !openDisputeExists && settlement?.paymentStatus !== 'REFUNDED';
+  const canOpenDispute =
+    Boolean(negotiation?.locked) && !cancelled && !openDisputeExists && settlement?.paymentStatus !== 'REFUNDED';
 
   return (
     <main className="min-h-screen bg-surface flex flex-col text-ink">
@@ -320,6 +421,20 @@ function ChatContent() {
         <h1 className="font-bold text-white">المحادثة والتسوية</h1>
         <span className="text-sm w-10" />
       </header>
+
+      {cancelled && (
+        <section className="bg-rose-50 border border-rose-200 text-rose-800 mx-4 mt-4 p-4 rounded-2xl text-sm space-y-1">
+          <p className="font-bold">أُلغي هذا الطلب</p>
+          <p>
+            {negotiation?.cancelKind === 'PRICE_DISAGREEMENT'
+              ? 'السبب: عدم الاتفاق على السعر.'
+              : negotiation?.cancelKind === 'ADMIN'
+                ? 'أُلغي بقرار من الإدارة.'
+                : ''}
+            {negotiation?.cancelReason ? ` ${negotiation.cancelReason}` : ''}
+          </p>
+        </section>
+      )}
 
       <section className="bg-card border border-line m-4 p-4 rounded-2xl shadow-sm space-y-3">
         <p className="text-sm text-muted">
@@ -332,7 +447,7 @@ function ChatContent() {
         ) : (
           <p className="text-sm">السعر غير مثبت. أي طرف يقترح مبلغاً، والطرف الآخر يقبله أو يرفضه.</p>
         )}
-        {pending && !negotiation?.locked && (
+        {pending && canCancel && (
           <div className="border border-line rounded-xl p-3">
             <p className="font-bold">{pending.mine ? 'عرضك بانتظار الرد' : `${pending.proposerName} يقترح`}</p>
             <p className="text-lg">{money(pending.amount)}</p>
@@ -357,7 +472,7 @@ function ChatContent() {
             )}
           </div>
         )}
-        {!negotiation?.locked && (
+        {canCancel && (
           <div className="flex flex-col gap-2">
             <input
               value={amount}
@@ -379,6 +494,22 @@ function ChatContent() {
             >
               اقتراح السعر
             </button>
+            <div className="border-t border-line pt-3 mt-1 space-y-2">
+              <p className="text-xs text-muted">ما اتفقتوا على السعر؟ أي طرف يقدر يلغي الطلب قبل تثبيت السعر.</p>
+              <input
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                className="w-full border border-line p-2 rounded-xl bg-card focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none"
+                placeholder="سبب الإلغاء (اختياري)"
+              />
+              <button
+                onClick={cancelRequest}
+                disabled={busy}
+                className="w-full bg-card border border-rose-300 text-rose-700 py-2 rounded-lg disabled:opacity-50"
+              >
+                إلغاء الطلب
+              </button>
+            </div>
           </div>
         )}
         {history.length > 0 && (
@@ -392,7 +523,7 @@ function ChatContent() {
         )}
       </section>
 
-      {settlement && negotiation?.locked && (
+      {settlement && negotiation?.locked && !cancelled && (
         <section className="bg-card border border-line mx-4 mb-4 p-4 rounded-2xl shadow-sm space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="font-bold">التسوية المالية</h2>
@@ -403,19 +534,17 @@ function ChatContent() {
 
           {canChooseMethod && (
             <div className="space-y-2">
-              <p className="text-sm text-muted">اختر طريقة التسوية:</p>
+              <p className="text-sm text-muted">
+                اختر طريقة الدفع. الدفع يتم مباشرة للحرفي بعد إتمام الشغل، والمنصة لا تستلم أي مبلغ.
+              </p>
               <div className="grid grid-cols-1 gap-2">
                 <button onClick={() => chooseMethod('ON_COMPLETION')} disabled={busy} className="border border-line rounded-xl p-3 text-right disabled:opacity-50">
-                  <span className="font-bold block">الدفع عند الإتمام</span>
-                  <span className="text-xs text-muted">الخيار الافتراضي: يدفع العميل نقداً بعد تنفيذ الخدمة</span>
+                  <span className="font-bold block">كاش عند الإتمام</span>
+                  <span className="text-xs text-muted">تدفع للحرفي نقداً بعد ما يخلص الشغل</span>
                 </button>
                 <button onClick={() => chooseMethod('ELECTRONIC')} disabled={busy} className="border border-line rounded-xl p-3 text-right disabled:opacity-50">
-                  <span className="font-bold block">دفع إلكتروني</span>
-                  <span className="text-xs text-muted">دفع كامل داخل المنصة مع رقم العملية</span>
-                </button>
-                <button onClick={() => chooseMethod('GUARANTEE')} disabled={busy} className="border border-line rounded-xl p-3 text-right disabled:opacity-50">
-                  <span className="font-bold block">حساب ضمان (اختياري)</span>
-                  <span className="text-xs text-muted">يُحرَّر المبلغ بعد تأكيد العميل أو تلقائياً بعد 72 ساعة</span>
+                  <span className="font-bold block">تحويل بنكي</span>
+                  <span className="text-xs text-muted">تحوّل لحساب الحرفي وترفع صورة الإشعار ورقم العملية</span>
                 </button>
               </div>
             </div>
@@ -440,39 +569,101 @@ function ChatContent() {
             </div>
           )}
 
-          {settlement.paymentStatus === 'HELD' && (
-            <div className="bg-primary/10 rounded-xl p-3 space-y-2">
-              <p className="text-sm text-primary">المبلغ محجوز كضمان. يُحرَّر عند تأكيدك، أو تلقائياً بعد 72 ساعة من الإشعار.</p>
-              {settlement.guaranteeReleaseAt && (
-                <p className="text-xs text-muted">
-                  التحرير التلقائي: {new Date(settlement.guaranteeReleaseAt).toLocaleString('ar-SD')}
-                </p>
-              )}
-              <button onClick={releaseGuarantee} disabled={busy || !canReleaseGuarantee} className="w-full bg-primary text-white py-2 rounded-lg disabled:opacity-50">
-                تأكيد الإتمام وتحرير الضمان للحرفي
-              </button>
-              {!canReleaseGuarantee && <p className="text-xs text-muted">العميل هو من يحرّر الضمان.</p>}
-            </div>
-          )}
-
-          {settlement.paymentStatus === 'ACKNOWLEDGED' && (
+          {settlement.paymentStatus === 'ACKNOWLEDGED' && isClient && (
             <div className="space-y-2">
+              <p className="text-sm text-muted">
+                بعد ما الحرفي يخلص الشغل، ادفع ليهو مباشرة ووثّق الدفع هنا. الطلب بيكتمل لمن الحرفي يأكد إنو استلم.
+              </p>
               <input
                 value={reference}
                 onChange={(e) => setReference(e.target.value)}
                 className="w-full border border-line rounded-xl p-2 bg-card focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none"
-                placeholder={settlement.method === 'ELECTRONIC' ? 'رقم عملية الدفع الإلكتروني' : 'مرجع اختياري للدفع'}
+                placeholder={settlement.method === 'ELECTRONIC' ? 'رقم عملية التحويل' : 'ملاحظة اختيارية'}
               />
-              <button onClick={confirmPay} disabled={busy || !canConfirmPay} className="w-full bg-primary text-white py-2 rounded-lg disabled:opacity-50">
-                تأكيد الدفع واكتمال الخدمة
+              <label className="block text-sm">
+                <span className="block mb-1">
+                  صورة إشعار الدفع {settlement.method === 'ELECTRONIC' ? '(إجبارية)' : '(اختيارية)'}
+                </span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(e) => setReceiptFile(e.target.files?.[0] || null)}
+                  className="w-full text-sm"
+                />
+              </label>
+              <button
+                onClick={confirmPay}
+                disabled={busy || (settlement.method === 'ELECTRONIC' && (!receiptFile || reference.trim().length < 4))}
+                className="w-full bg-primary text-white py-2 rounded-lg disabled:opacity-50"
+              >
+                دفعت — إرسال إثبات الدفع
               </button>
-              {!canConfirmPay && <p className="text-xs text-muted">العميل هو من يؤكد الدفع.</p>}
+            </div>
+          )}
+
+          {settlement.paymentStatus === 'ACKNOWLEDGED' && isArtisan && (
+            <p className="text-sm text-muted bg-surface rounded-xl p-3">
+              بعد ما تخلص الشغل، العميل بيدفع ليك مباشرة ويرفع إثبات الدفع، وبعدها بتأكد الاستلام هنا.
+            </p>
+          )}
+
+          {(settlement.paymentStatus === 'AWAITING_CONFIRMATION' ||
+            (settlement.paymentStatus === 'DISPUTED' && settlement.paymentClaimedAt)) && (
+            <div className="bg-amber-50 rounded-xl p-3 space-y-2 text-sm">
+              <p className="font-bold text-amber-900">إثبات الدفع</p>
+              <p className="text-amber-900">
+                الطريقة: {settlement.methodLabel}
+                {settlement.electronicRef ? ` — رقم العملية: ${settlement.electronicRef}` : ''}
+              </p>
+              {settlement.paymentClaimedAt && (
+                <p className="text-xs text-muted">وُثّق في: {new Date(settlement.paymentClaimedAt).toLocaleString('ar-SD')}</p>
+              )}
+              {settlement.hasReceipt && <ReceiptImage url={`/requests/${orderId}/settlement/receipt`} />}
+
+              {settlement.paymentStatus === 'AWAITING_CONFIRMATION' && isClient && (
+                <p className="text-xs text-muted">بانتظار تأكيد الحرفي للاستلام. لو طوّل في الرد تقدر تفتح نزاع.</p>
+              )}
+
+              {settlement.paymentStatus === 'AWAITING_CONFIRMATION' && isArtisan && (
+                <div className="space-y-2 pt-1">
+                  <button onClick={confirmReceipt} disabled={busy} className="w-full bg-primary text-white py-2 rounded-lg disabled:opacity-50">
+                    استلمت المبلغ
+                  </button>
+                  {!showNotReceived ? (
+                    <button
+                      onClick={() => setShowNotReceived(true)}
+                      disabled={busy}
+                      className="w-full bg-card border border-rose-300 text-rose-700 py-2 rounded-lg disabled:opacity-50"
+                    >
+                      ما استلمت المبلغ
+                    </button>
+                  ) : (
+                    <div className="space-y-2">
+                      <textarea
+                        value={notReceivedReason}
+                        onChange={(e) => setNotReceivedReason(e.target.value)}
+                        rows={2}
+                        className="w-full border border-line rounded-xl p-2 bg-card focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none"
+                        placeholder="وضّح المشكلة (10 أحرف على الأقل)، مثلاً: التحويل ما وصل حسابي"
+                      />
+                      <button
+                        onClick={reportNotReceived}
+                        disabled={busy || notReceivedReason.trim().length < 10}
+                        className="w-full bg-rose-600 text-white py-2 rounded-lg disabled:opacity-50"
+                      >
+                        إبلاغ الإدارة وفتح نزاع
+                      </button>
+                      <p className="text-xs text-muted">الإدارة بتراجع الإثبات وتفصل في المشكلة خلال 24 ساعة.</p>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
           {(settlement.paymentStatus === 'PAID' || settlement.paymentStatus === 'RELEASED') && (
             <p className="text-sm text-green-800 bg-green-100 rounded-xl p-3">
-              اكتملت الخدمة بنجاح. يمكنك الآن تقييم الطرف الآخر.
+              أكّد الحرفي استلام المبلغ واكتملت الخدمة. يمكنك الآن تقييم الطرف الآخر.
             </p>
           )}
 
@@ -482,7 +673,16 @@ function ChatContent() {
 
           {canOpenDispute && (
             <div className="border-t border-line pt-3 space-y-2">
-              <p className="text-sm font-medium text-ink">هل واجهت خلافاً مالياً؟</p>
+              <p className="text-sm font-medium text-ink">واجهتك مشكلة؟</p>
+              <select
+                value={disputeCategory}
+                onChange={(e) => setDisputeCategory(e.target.value)}
+                className="w-full border border-line rounded-xl p-2 bg-card"
+              >
+                {DISPUTE_CATEGORIES.map((item) => (
+                  <option key={item.id} value={item.id}>{item.label}</option>
+                ))}
+              </select>
               <textarea
                 value={disputeReason}
                 onChange={(e) => setDisputeReason(e.target.value)}
@@ -493,7 +693,7 @@ function ChatContent() {
               <button onClick={openDispute} disabled={busy || disputeReason.trim().length < 10} className="w-full bg-rose-600 text-white py-2 rounded-lg disabled:opacity-50">
                 فتح نزاع وطلب وساطة الإدارة
               </button>
-              <p className="text-xs text-muted">يراجع فريق المنصة النزاع خلال 24 ساعة ويُجمَّد المبلغ حتى صدور القرار.</p>
+              <p className="text-xs text-muted">تراجع الإدارة الشكوى وسجل المحادثة وإثبات الدفع، وتفصل فيها خلال 24 ساعة.</p>
             </div>
           )}
 
@@ -502,12 +702,16 @@ function ChatContent() {
               <p className="font-bold">
                 حالة النزاع: {openDisputeExists ? 'مفتوح قيد المراجعة' : dispute.dispute.status === 'RESOLVED' ? 'تم الحل' : 'مرفوض'}
               </p>
+              <p className="mt-1">النوع: {dispute.dispute.categoryLabel}</p>
               <p className="mt-1">السبب: {dispute.dispute.reason}</p>
               {openDisputeExists && (
                 <p className="text-xs mt-1">المهلة: {new Date(dispute.dispute.deadlineAt).toLocaleString('ar-SD')}</p>
               )}
               {dispute.dispute.decision && (
-                <p className="mt-1">القرار: {dispute.dispute.decisionNote || dispute.dispute.decision}</p>
+                <>
+                  <p className="mt-1 font-bold">القرار: {dispute.dispute.decisionLabel || dispute.dispute.decision}</p>
+                  {dispute.dispute.decisionNote && <p className="mt-1">سبب المشكلة حسب الإدارة: {dispute.dispute.decisionNote}</p>}
+                </>
               )}
             </div>
           )}

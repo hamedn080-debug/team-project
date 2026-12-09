@@ -2,7 +2,8 @@ import { Router, Response } from 'express';
 import { prisma } from '../utils/prisma';
 import { authenticate, requireRole, AuthRequest } from '../middlewares/auth';
 import { recomputeTrust } from '../services/trust';
-import { decideDispute, listDisputes } from '../services/disputes';
+import { decideDispute, getDisputeEvidence, listDisputes } from '../services/disputes';
+import { getReceipt, SettlementError } from '../services/settlement';
 import { AccessError } from '../utils/access';
 import { createSignedVideoUrl } from '../utils/storage';
 import { notify } from '../services/notifications';
@@ -204,6 +205,29 @@ router.get('/disputes', authenticate, requireRole('ADMIN'), async (req: AuthRequ
     res.json({ disputes: await listDisputes(String(req.query.status || 'OPEN')) });
   } catch (err: any) {
     res.status(500).json({ error: 'تعذر جلب النزاعات', details: err.message });
+  }
+});
+
+// أدلة النزاع: تفاصيل الاتفاق والدفع وسجل المحادثة.
+router.get('/disputes/:id/evidence', authenticate, requireRole('ADMIN'), async (req: AuthRequest, res: Response) => {
+  try {
+    res.json(await getDisputeEvidence(String(req.params.id)));
+  } catch (err: any) {
+    if (err instanceof AccessError) return res.status(err.status).json({ error: err.message });
+    res.status(500).json({ error: 'تعذر جلب أدلة النزاع', details: err.message });
+  }
+});
+
+// صورة إشعار الدفع لطلب ما (للإدارة).
+router.get('/requests/:id/receipt', authenticate, requireRole('ADMIN'), async (req: AuthRequest, res: Response) => {
+  try {
+    const receipt = await getReceipt(String(req.params.id), null);
+    res.setHeader('Content-Type', receipt.mimeType);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(receipt.content);
+  } catch (err: any) {
+    if (err instanceof SettlementError) return res.status(err.status).json({ error: err.message });
+    res.status(500).json({ error: 'تعذر جلب صورة الإشعار', details: err.message });
   }
 });
 

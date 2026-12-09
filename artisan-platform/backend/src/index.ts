@@ -12,7 +12,6 @@ import notificationRoutes from './routes/notification.routes';
 import pwaRoutes from './routes/pwa.routes';
 import { uploadDir } from './utils/upload';
 import { runMatchingTick } from './services/matching';
-import { releaseDueGuarantees } from './services/settlement';
 import { sendUserMessage, systemMessage } from './services/chat';
 import { loadRequestForParty } from './utils/access';
 
@@ -125,16 +124,6 @@ io.on('connection', (socket) => {
 
 setInterval(() => {
   runMatchingTick(io).catch((err) => console.error('تعذر تحديث المطابقة', err));
-  releaseDueGuarantees()
-    .then(async (ids) => {
-      for (const requestId of ids) {
-        // رسالة نظام محفوظة في قاعدة البيانات (وليست مجرد بثّ)
-        await systemMessage(io, requestId, 'مرّت 72 ساعة، فتم تحرير الضمان للحرفي واكتملت الخدمة');
-        io.to(`chat_${requestId}`).emit('settlement_update', { requestId, paymentStatus: 'RELEASED', requestStatus: 'COMPLETED' });
-        io.to(`request_${requestId}`).emit('request_update', { requestId, paymentStatus: 'RELEASED' });
-      }
-    })
-    .catch((err) => console.error('تعذر تحرير الضمانات', err));
 }, 15000);
 
 // تشغيل الخادم
