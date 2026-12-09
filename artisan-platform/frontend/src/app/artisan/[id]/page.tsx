@@ -1,7 +1,7 @@
 'use client';
 import { Suspense, useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { api, API_BASE } from '@/lib/api';
+import { api, API_BASE, mediaUrl } from '@/lib/api';
 
 type Review = {
   id: string;
@@ -116,7 +116,7 @@ function ArtisanPublicContent() {
   const phone: string = profile.user?.phone || '';
   const wa = whatsappLink(phone);
   const experience = experienceLabel(profile.user?.createdAt);
-  const coverPhoto = profile.portfolioPhotos?.[0]?.url;
+  const coverPhoto = mediaUrl(profile.portfolioPhotos?.[0]?.url);
   const trustParts = [
     { label: 'معدل الإكمال', value: profile.completionRate },
     { label: 'متوسط التقييم', value: profile.averageRating / 5 },
@@ -284,7 +284,7 @@ function ArtisanPublicContent() {
               {profile.portfolioPhotos.map((photo: any) => (
                 <img
                   key={photo.id}
-                  src={photo.url}
+                  src={mediaUrl(photo.url)}
                   alt={`عمل سابق لـ ${profile.user.fullName}`}
                   loading="lazy"
                   decoding="async"

@@ -38,8 +38,9 @@ export async function computeTrustComponents(profileId: string): Promise<TrustCo
   if (!profile) return null;
 
   const [assigned, reviews, offers, completed] = await Promise.all([
+    // الطلبات الملغاة لعدم الاتفاق على السعر لا تُحسب على الحرفي.
     prisma.serviceRequest.findMany({
-      where: { artisanId: profileId },
+      where: { artisanId: profileId, NOT: { cancelKind: 'PRICE_DISAGREEMENT' } },
       select: { status: true, clientId: true },
     }),
     prisma.review.aggregate({

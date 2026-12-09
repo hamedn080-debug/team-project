@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../utils/prisma';
+import { passwordProblem } from '../utils/password';
 
 const router = Router();
 
@@ -11,6 +12,17 @@ router.post('/register', async (req: Request, res: Response) => {
     const { fullName, phone, password, role } = req.body;
     const allowedRoles = ['CLIENT', 'ARTISAN', 'ADMIN'];
     const selectedRole = allowedRoles.includes(role) ? role : 'CLIENT';
+
+    if (!String(fullName || '').trim() || !String(phone || '').trim()) {
+      return res.status(400).json({ error: 'الاسم ورقم الهاتف مطلوبان' });
+    }
+    const weak = passwordProblem(password);
+    if (weak) {
+      return res.status(400).json({ error: weak });
+    }
+    if (req.body.confirmPassword !== undefined && req.body.confirmPassword !== password) {
+      return res.status(400).json({ error: 'كلمة المرور وتأكيدها غير متطابقين' });
+    }
 
     if (selectedRole === 'ADMIN') {
       const adminCount = await prisma.user.count({ where: { role: 'ADMIN' } });

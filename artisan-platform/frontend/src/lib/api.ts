@@ -6,6 +6,12 @@ export const API_ORIGIN =
   process.env.NEXT_PUBLIC_API_URL || (isProduction ? '' : 'http://localhost:5000');
 export const API_BASE = `${API_ORIGIN}/api`;
 
+// روابط الوسائط من الـ API قد تكون نسبية (/api/...)، فنكمّلها بعنوان السيرفر.
+export function mediaUrl(url: string | null | undefined): string {
+  if (!url) return '';
+  return url.startsWith('/') ? `${API_ORIGIN}${url}` : url;
+}
+
 export const api = axios.create({
   baseURL: API_BASE,
 });

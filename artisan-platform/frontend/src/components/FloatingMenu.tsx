@@ -50,6 +50,7 @@ export default function FloatingMenu() {
   const items = [
     ...publicItems,
     ...(loggedIn && role === "ARTISAN" ? artisanItems : []),
+    ...(loggedIn && role !== "ADMIN" ? [{ href: "/verify", label: "توثيق الحساب" }] : []),
     ...(loggedIn ? [] : [{ href: "/login", label: "تسجيل الدخول" }]),
   ];
 

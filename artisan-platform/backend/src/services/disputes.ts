@@ -4,12 +4,31 @@ import { prisma } from '../utils/prisma';
 import { AccessError, loadRequestForParty } from '../utils/access';
 import { notify } from './notifications';
 import { systemMessage } from './chat';
+import { recomputeTrustForRequest } from './trust';
 
 // المهلة المعلنة لحل النزاع من قِبل الإدارة.
 export const DISPUTE_DEADLINE_MS = 24 * 60 * 60 * 1000;
 
-// حالات الدفع التي يمكن تجميدها عند فتح نزاع مالي.
-const FREEZABLE = ['HELD', 'PAID'];
+// حالات الدفع التي تُجمَّد عند فتح نزاع، وتُستعاد إن رُفضت الشكوى.
+const FREEZABLE = ['ACKNOWLEDGED', 'AWAITING_CONFIRMATION', 'PAID'];
+
+export const DISPUTE_CATEGORIES: Record<string, string> = {
+  PAYMENT_NOT_RECEIVED: 'الحرفي لم يستلم المبلغ',
+  WORK_NOT_DONE: 'الشغل لم يُنفَّذ',
+  WORK_QUALITY: 'مشكلة في جودة الشغل',
+  OTHER: 'سبب آخر',
+};
+
+// قرارات الإدارة. المنصة لا تحتفظ بأي مبلغ، فالقرار يحدد حالة الطلب والدفع فقط.
+export const DISPUTE_DECISIONS: Record<string, string> = {
+  PAYMENT_CONFIRMED: 'ثبت الدفع للحرفي واكتملت الخدمة',
+  PAYMENT_NOT_PROVEN: 'لم يثبت الدفع، وعلى العميل الدفع وتوثيقه من جديد',
+  CANCEL_REQUEST: 'أُلغي الطلب بقرار الإدارة',
+  REJECT: 'رُفضت الشكوى واستُعيدت حالة الطلب السابقة',
+  // قرارات قديمة من نظام الضمان الملغى (للعرض فقط)
+  REFUND: 'أُعيد المبلغ للعميل',
+  RELEASE: 'حُرِّر المبلغ للحرفي',
+};
 
 export async function assertNoOpenDispute(requestId: string) {
   const open = await prisma.dispute.findFirst({
@@ -26,8 +45,11 @@ function present(dispute: any) {
     requestId: dispute.requestId,
     openerId: dispute.openerId,
     reason: dispute.reason,
+    category: dispute.category,
+    categoryLabel: DISPUTE_CATEGORIES[dispute.category] || dispute.category,
     status: dispute.status,
     decision: dispute.decision,
+    decisionLabel: dispute.decision ? DISPUTE_DECISIONS[dispute.decision] || dispute.decision : '',
     decisionNote: dispute.decisionNote,
     previousPaymentStatus: dispute.previousPaymentStatus,
     openedAt: dispute.openedAt,
@@ -49,17 +71,24 @@ export async function getRequestDispute(requestId: string, userId: string) {
   };
 }
 
-// فتح نزاع مالي على طلب، مع تجميد أي مبلغ محجوز حتى صدور القرار.
+// فتح نزاع على طلب، مع تجميد التسوية حتى صدور قرار الإدارة.
 export async function openDispute(
   io: Server | undefined,
   requestId: string,
   userId: string,
-  reason: string
+  reason: string,
+  category = 'OTHER'
 ) {
   const request = await loadRequestForParty(requestId, userId);
   const clean = String(reason || '').trim();
   if (clean.length < 10) {
     throw new AccessError(400, 'اشرح سبب النزاع بعشرة أحرف على الأقل');
+  }
+  if (!(category in DISPUTE_CATEGORIES)) {
+    throw new AccessError(400, 'نوع المشكلة غير معروف');
+  }
+  if (request.status === 'CANCELLED' || request.agreedPrice === null) {
+    throw new AccessError(400, 'النزاع متاح بعد تثبيت السعر وقبل إلغاء الطلب');
   }
   const existing = await prisma.dispute.findFirst({ where: { requestId, status: 'OPEN' } });
   if (existing) throw new AccessError(409, 'يوجد نزاع مفتوح على هذا الطلب بالفعل');
@@ -72,6 +101,7 @@ export async function openDispute(
       requestId,
       openerId: userId,
       reason: clean.slice(0, 500),
+      category,
       status: 'OPEN',
       previousPaymentStatus: request.paymentStatus,
       deadlineAt: new Date(Date.now() + DISPUTE_DEADLINE_MS),
@@ -93,6 +123,17 @@ export async function openDispute(
     await notify(partyId, 'نزاع جديد', 'فُتح نزاع على أحد طلباتك وتتم مراجعته خلال 24 ساعة', requestId);
   }
 
+  // تنبيه الإدارة فوراً حتى يُحسم النزاع داخل مهلة 24 ساعة.
+  const admins = await prisma.user.findMany({ where: { role: 'ADMIN' }, select: { id: true } });
+  for (const admin of admins) {
+    await notify(
+      admin.id,
+      'نزاع جديد بانتظار القرار',
+      `${DISPUTE_CATEGORIES[category]} — يجب الفصل فيه خلال 24 ساعة`,
+      requestId
+    );
+  }
+
   return { dispute: present(dispute), frozen: freeze };
 }
 
@@ -109,6 +150,7 @@ export async function listDisputes(status = 'OPEN') {
           status: true,
           agreedPrice: true,
           paymentStatus: true,
+          settlementMethod: true,
           client: { select: { id: true, fullName: true, phone: true } },
           artisan: { select: { user: { select: { id: true, fullName: true, phone: true } } } },
         },
@@ -122,7 +164,60 @@ export async function listDisputes(status = 'OPEN') {
   }));
 }
 
-// قرار الإدارة في نزاع: إعادة مبلغ، تحرير المبلغ للحرفي، أو رفض الشكوى.
+// أدلة النزاع للإدارة: تفاصيل الاتفاق والدفع، وسجل المحادثة كاملاً.
+export async function getDisputeEvidence(disputeId: string) {
+  const dispute = await prisma.dispute.findUnique({
+    where: { id: disputeId },
+    include: {
+      request: {
+        select: {
+          id: true,
+          serviceType: true,
+          description: true,
+          status: true,
+          agreedPrice: true,
+          priceLockedAt: true,
+          settlementMethod: true,
+          paymentStatus: true,
+          ackStatement: true,
+          clientAckAt: true,
+          artisanAckAt: true,
+          electronicRef: true,
+          receiptMime: true,
+          paymentClaimedAt: true,
+          paymentConfirmedAt: true,
+          createdAt: true,
+          matchedAt: true,
+          client: { select: { id: true, fullName: true, phone: true } },
+          artisan: { select: { user: { select: { id: true, fullName: true, phone: true } } } },
+        },
+      },
+    },
+  });
+  if (!dispute) throw new AccessError(404, 'النزاع غير موجود');
+
+  const [messages, history] = await Promise.all([
+    prisma.chatMessage.findMany({
+      where: { requestId: dispute.requestId },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, senderId: true, senderName: true, text: true, system: true, createdAt: true },
+    }),
+    prisma.dispute.findMany({
+      where: { requestId: dispute.requestId, id: { not: dispute.id } },
+      orderBy: { openedAt: 'asc' },
+    }),
+  ]);
+
+  const { receiptMime, ...request } = dispute.request;
+  return {
+    dispute: present(dispute),
+    request: { ...request, hasReceipt: receiptMime !== '' },
+    messages,
+    previousDisputes: history.map(present),
+  };
+}
+
+// قرار الإدارة في نزاع. ملاحظة القرار (سبب المشكلة) إجبارية وتظهر للطرفين.
 export async function decideDispute(
   io: Server | undefined,
   disputeId: string,
@@ -131,26 +226,40 @@ export async function decideDispute(
 ) {
   const dispute = await prisma.dispute.findUnique({
     where: { id: disputeId },
-    include: { request: true },
+    include: { request: { include: { artisan: { select: { userId: true } } } } },
   });
   if (!dispute) throw new AccessError(404, 'النزاع غير موجود');
   if (dispute.status !== 'OPEN') throw new AccessError(409, 'النزاع مُغلق بالفعل');
 
-  const allowed = ['REFUND', 'RELEASE', 'REJECT'];
+  const allowed = ['PAYMENT_CONFIRMED', 'PAYMENT_NOT_PROVEN', 'CANCEL_REQUEST', 'REJECT'];
   if (!allowed.includes(decision)) throw new AccessError(400, 'القرار غير معروف');
 
   const cleanNote = String(note || '').trim().slice(0, 500);
+  if (cleanNote.length < 5) {
+    throw new AccessError(400, 'اكتب سبب المشكلة والقرار (5 أحرف على الأقل)');
+  }
 
-  let paymentStatus = dispute.previousPaymentStatus;
+  const now = new Date();
+  let paymentStatus = dispute.previousPaymentStatus || dispute.request.paymentStatus;
   let requestStatus = dispute.request.status;
-  let settledAt = dispute.request.settledAt;
+  const extra: Record<string, unknown> = {};
 
-  if (decision === 'REFUND') {
-    paymentStatus = 'REFUNDED';
-  } else if (decision === 'RELEASE') {
-    paymentStatus = 'RELEASED';
+  if (decision === 'PAYMENT_CONFIRMED') {
+    paymentStatus = 'PAID';
     requestStatus = 'COMPLETED';
-    settledAt = new Date();
+    extra.settledAt = now;
+    extra.paymentConfirmedAt = now;
+  } else if (decision === 'PAYMENT_NOT_PROVEN') {
+    paymentStatus = 'ACKNOWLEDGED';
+    requestStatus = 'MATCHED';
+    extra.paymentClaimedAt = null;
+    extra.paymentConfirmedAt = null;
+    extra.settledAt = null;
+  } else if (decision === 'CANCEL_REQUEST') {
+    requestStatus = 'CANCELLED';
+    extra.cancelKind = 'ADMIN';
+    extra.cancelReason = cleanNote;
+    extra.cancelledAt = now;
   }
 
   await prisma.$transaction([
@@ -160,47 +269,36 @@ export async function decideDispute(
         status: decision === 'REJECT' ? 'REJECTED' : 'RESOLVED',
         decision,
         decisionNote: cleanNote,
-        resolvedAt: new Date(),
+        resolvedAt: now,
       },
     }),
     prisma.serviceRequest.update({
       where: { id: dispute.requestId },
-      data: { paymentStatus, status: requestStatus, settledAt },
+      data: { paymentStatus, status: requestStatus, ...extra },
     }),
   ]);
 
-  const label =
-    decision === 'REFUND'
-      ? 'أُعيد المبلغ للعميل'
-      : decision === 'RELEASE'
-        ? 'حُرِّر المبلغ للحرفي'
-        : 'رُفضت الشكوى واستُعيدت حالة الدفع السابقة';
+  if (requestStatus !== dispute.request.status) {
+    await recomputeTrustForRequest(dispute.requestId);
+  }
 
-  await systemMessage(io, dispute.requestId, `قرار الإدارة في النزاع: ${label}`);
+  const label = DISPUTE_DECISIONS[decision];
+  await systemMessage(io, dispute.requestId, `قرار الإدارة في النزاع: ${label}. السبب: ${cleanNote}`);
   io?.to(`chat_${dispute.requestId}`).emit('settlement_update', {
     requestId: dispute.requestId,
     paymentStatus,
     requestStatus,
   });
+  io?.to(`chat_${dispute.requestId}`).emit('dispute_update', { requestId: dispute.requestId });
   io?.to(`request_${dispute.requestId}`).emit('request_update', {
     requestId: dispute.requestId,
     paymentStatus,
     status: requestStatus,
   });
 
-  const parties = [dispute.request.clientId, dispute.request.artisanId].filter(Boolean) as string[];
-  const targetUsers = await prisma.user.findMany({
-    where: {
-      OR: [
-        { id: dispute.request.clientId },
-        { artisanProfile: { id: dispute.request.artisanId ?? '__none__' } },
-      ],
-    },
-    select: { id: true },
-  });
-
-  for (const user of targetUsers) {
-    await notify(user.id, 'قرار نزاع', label, dispute.requestId);
+  const parties = [dispute.request.clientId, dispute.request.artisan?.userId].filter(Boolean) as string[];
+  for (const partyId of new Set(parties)) {
+    await notify(partyId, 'قرار نزاع', `${label}. السبب: ${cleanNote}`, dispute.requestId);
   }
 
   return { message: label, decision, paymentStatus, requestStatus };

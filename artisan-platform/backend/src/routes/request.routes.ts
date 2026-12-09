@@ -2,15 +2,24 @@ import { Router, Response } from 'express';
 import { prisma } from '../utils/prisma';
 import { authenticate, requireRole, AuthRequest } from '../middlewares/auth';
 import { offerNextWave } from '../services/matching';
-import { getNegotiation, PriceError, proposePrice, respondToPrice } from '../services/pricing';
+import {
+  cancelForPriceDisagreement,
+  getNegotiation,
+  PriceError,
+  proposePrice,
+  respondToPrice,
+} from '../services/pricing';
 import {
   acknowledgeSettlement,
   chooseSettlement,
-  confirmPayment,
+  claimPayment,
+  confirmReceipt,
+  getReceipt,
   getSettlement,
-  releaseGuarantee,
   SettlementError,
+  SettlementState,
 } from '../services/settlement';
+import { uploadReceipt } from '../utils/upload';
 import { listMessages, systemMessage } from '../services/chat';
 import { getRequestReviews, submitReview } from '../services/reviews';
 import { getRequestDispute, openDispute } from '../services/disputes';
@@ -74,7 +83,7 @@ router.get('/incoming', authenticate, requireRole('ARTISAN'), async (req: AuthRe
 
     const offers = await prisma.requestOffer.findMany({
       where: { artisanId: profile.id, status: 'OFFERED', expiresAt: { gt: new Date() } },
-      include: { request: true },
+      include: { request: { include: { client: { select: { identityStatus: true, emailVerifiedAt: true } } } } },
       orderBy: { createdAt: 'desc' },
     });
 
@@ -89,6 +98,7 @@ router.get('/incoming', authenticate, requireRole('ARTISAN'), async (req: AuthRe
         expiresAt: offer.expiresAt,
         wave: offer.wave,
         urgent: offer.request.urgent,
+        clientVerified: offer.request.client.identityStatus === 'VERIFIED',
       })),
     });
   } catch (err: any) {
@@ -145,7 +155,8 @@ router.get('/:id', authenticate, async (req: AuthRequest, res: Response) => {
         priceLockedAt: request.priceLockedAt,
         settlementMethod: request.settlementMethod,
         paymentStatus: request.paymentStatus,
-        guaranteeReleaseAt: request.guaranteeReleaseAt,
+        cancelKind: request.cancelKind,
+        cancelReason: request.cancelReason,
         preferredAt: request.preferredAt,
         createdAt: request.createdAt,
         offeredCount: request.offers.filter((offer) => offer.status === 'OFFERED').length,
@@ -283,19 +294,51 @@ router.post('/:id/price/:proposalId/reject', authenticate, async (req: AuthReque
   }
 });
 
-async function emitSettlement(req: AuthRequest, requestId: string, state: Awaited<ReturnType<typeof getSettlement>>, text: string) {
+// يحوّل أخطاء الخدمات إلى ردود HTTP برسالة عربية واضحة.
+function sendError(res: Response, err: any, fallback: string) {
+  if (err instanceof SettlementError || err instanceof AccessError || err instanceof PriceError) {
+    return res.status(err.status).json({ error: err.message });
+  }
+  console.error(err);
+  return res.status(500).json({ error: fallback, details: err?.message });
+}
+
+async function emitSettlement(req: AuthRequest, requestId: string, state: SettlementState, text: string) {
   const io = req.app.get('io');
   io?.to(`chat_${requestId}`).emit('settlement_update', state);
-  io?.to(`request_${requestId}`).emit('request_update', { requestId, paymentStatus: state.paymentStatus });
+  io?.to(`request_${requestId}`).emit('request_update', {
+    requestId,
+    paymentStatus: state.paymentStatus,
+    status: state.requestStatus,
+  });
   await systemMessage(io, requestId, text);
 }
+
+// إلغاء الطلب عند عدم الاتفاق على السعر (لأي من الطرفين، قبل تثبيت السعر).
+router.post('/:id/cancel', authenticate, async (req: AuthRequest, res: Response) => {
+  try {
+    const requestId = String(req.params.id);
+    const result = await cancelForPriceDisagreement(requestId, req.userId!, String(req.body?.reason || ''));
+    const io = req.app.get('io');
+    const text = `ألغى ${result.cancellerName} الطلب لعدم الاتفاق على السعر${result.reason ? ` — ${result.reason}` : ''}`;
+    await systemMessage(io, requestId, text);
+    io?.to(`chat_${requestId}`).emit('price_update', result.state);
+    io?.to(`chat_${requestId}`).emit('request_update', { requestId, status: 'CANCELLED' });
+    io?.to(`request_${requestId}`).emit('request_update', { requestId, status: 'CANCELLED' });
+    if (result.otherPartyId) {
+      await notify(result.otherPartyId, 'أُلغي الطلب', text, requestId);
+    }
+    res.json({ message: 'تم إلغاء الطلب', negotiation: result.state });
+  } catch (err: any) {
+    sendError(res, err, 'تعذر إلغاء الطلب');
+  }
+});
 
 router.get('/:id/settlement', authenticate, async (req: AuthRequest, res: Response) => {
   try {
     res.json(await getSettlement(String(req.params.id), req.userId!));
   } catch (err: any) {
-    if (err instanceof SettlementError) return res.status(err.status).json({ error: err.message });
-    res.status(500).json({ error: 'تعذر جلب التسوية', details: err.message });
+    sendError(res, err, 'تعذر جلب التسوية');
   }
 });
 
@@ -303,11 +346,10 @@ router.post('/:id/settlement', authenticate, async (req: AuthRequest, res: Respo
   try {
     const requestId = String(req.params.id);
     const state = await chooseSettlement(requestId, req.userId!, String(req.body?.method || ''));
-    await emitSettlement(req, requestId, state, `اختار العميل التسوية عبر ${state.methodLabel}`);
-    res.status(201).json({ message: 'تم اختيار طريقة التسوية', settlement: state });
+    await emitSettlement(req, requestId, state, `اختار العميل الدفع عبر ${state.methodLabel}`);
+    res.status(201).json({ message: 'تم اختيار طريقة الدفع', settlement: state });
   } catch (err: any) {
-    if (err instanceof SettlementError) return res.status(err.status).json({ error: err.message });
-    res.status(500).json({ error: 'تعذر حفظ طريقة التسوية', details: err.message });
+    sendError(res, err, 'تعذر حفظ طريقة الدفع');
   }
 });
 
@@ -316,40 +358,96 @@ router.post('/:id/settlement/acknowledge', authenticate, async (req: AuthRequest
     const requestId = String(req.params.id);
     const state = await acknowledgeSettlement(requestId, req.userId!);
     const text =
-      state.paymentStatus === 'HELD'
-        ? 'أقر الطرفان بالاتفاق. المبلغ محجوز كضمان لمدة 72 ساعة'
-        : state.paymentStatus === 'ACKNOWLEDGED'
-          ? 'أقر الطرفان بالاتفاق'
-          : 'تم تسجيل إقرار أحد الطرفين';
+      state.paymentStatus === 'ACKNOWLEDGED'
+        ? 'أقر الطرفان بالاتفاق. يدفع العميل للحرفي مباشرة بعد إتمام الخدمة ويوثّق الدفع هنا'
+        : 'تم تسجيل إقرار أحد الطرفين';
     await emitSettlement(req, requestId, state, text);
     res.json({ message: 'تم حفظ الإقرار', settlement: state });
   } catch (err: any) {
-    if (err instanceof SettlementError) return res.status(err.status).json({ error: err.message });
-    res.status(500).json({ error: 'تعذر حفظ الإقرار', details: err.message });
+    sendError(res, err, 'تعذر حفظ الإقرار');
   }
 });
 
-router.post('/:id/settlement/pay', authenticate, async (req: AuthRequest, res: Response) => {
+// العميل يوثّق الدفع: رقم العملية + صورة الإشعار (حقل الملف: receipt).
+router.post(
+  '/:id/settlement/pay',
+  authenticate,
+  (req, res, next) => {
+    uploadReceipt.single('receipt')(req, res, (err: any) => {
+      if (err) {
+        const message = err.code === 'LIMIT_FILE_SIZE' ? 'حجم الصورة أكبر من 3 ميجابايت' : err.message;
+        return res.status(400).json({ error: message || 'تعذر رفع صورة الإشعار' });
+      }
+      next();
+    });
+  },
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const requestId = String(req.params.id);
+      const state = await claimPayment(requestId, req.userId!, String(req.body?.reference || ''), req.file);
+      await emitSettlement(
+        req,
+        requestId,
+        state,
+        `وثّق العميل الدفع${state.electronicRef ? ` (رقم العملية ${state.electronicRef})` : ''}. بانتظار تأكيد الحرفي للاستلام`
+      );
+      res.json({ message: 'تم توثيق الدفع، بانتظار تأكيد الحرفي', settlement: state });
+    } catch (err: any) {
+      sendError(res, err, 'تعذر توثيق الدفع');
+    }
+  }
+);
+
+// الحرفي يؤكد استلام المبلغ فيكتمل الطلب.
+router.post('/:id/settlement/confirm-receipt', authenticate, async (req: AuthRequest, res: Response) => {
   try {
     const requestId = String(req.params.id);
-    const state = await confirmPayment(requestId, req.userId!, String(req.body?.reference || ''));
-    await emitSettlement(req, requestId, state, 'تم تأكيد الدفع واكتملت الخدمة');
-    res.json({ message: 'تم تأكيد الدفع', settlement: state });
+    const state = await confirmReceipt(requestId, req.userId!);
+    await emitSettlement(req, requestId, state, 'أكّد الحرفي استلام المبلغ واكتملت الخدمة');
+    res.json({ message: 'تم تأكيد الاستلام', settlement: state });
   } catch (err: any) {
-    if (err instanceof SettlementError) return res.status(err.status).json({ error: err.message });
-    res.status(500).json({ error: 'تعذر تأكيد الدفع', details: err.message });
+    sendError(res, err, 'تعذر تأكيد الاستلام');
   }
 });
 
-router.post('/:id/settlement/release', authenticate, async (req: AuthRequest, res: Response) => {
+// الحرفي يبلغ بعدم استلام المبلغ، فيُفتح نزاع تلقائياً للإدارة.
+router.post('/:id/settlement/not-received', authenticate, async (req: AuthRequest, res: Response) => {
   try {
     const requestId = String(req.params.id);
-    const state = await releaseGuarantee(requestId, req.userId!);
-    await emitSettlement(req, requestId, state, 'حرر العميل الضمان للحرفي واكتملت الخدمة');
-    res.json({ message: 'تم تحرير الضمان', settlement: state });
+    const state = await getSettlement(requestId, req.userId!);
+    const request = await prisma.serviceRequest.findUnique({
+      where: { id: requestId },
+      select: { artisan: { select: { userId: true } } },
+    });
+    if (request?.artisan?.userId !== req.userId) {
+      return res.status(403).json({ error: 'الحرفي هو من يبلغ بعدم الاستلام' });
+    }
+    if (state.paymentStatus !== 'AWAITING_CONFIRMATION') {
+      return res.status(400).json({ error: 'لا يوجد دفع بانتظار تأكيدك' });
+    }
+    const result = await openDispute(
+      req.app.get('io'),
+      requestId,
+      req.userId!,
+      String(req.body?.reason || ''),
+      'PAYMENT_NOT_RECEIVED'
+    );
+    req.app.get('io')?.to(`chat_${requestId}`).emit('settlement_update', { requestId });
+    res.status(201).json({ message: 'تم إبلاغ الإدارة وفتح نزاع، وسيُفصل فيه خلال 24 ساعة', ...result });
   } catch (err: any) {
-    if (err instanceof SettlementError) return res.status(err.status).json({ error: err.message });
-    res.status(500).json({ error: 'تعذر تحرير الضمان', details: err.message });
+    sendError(res, err, 'تعذر إرسال البلاغ');
+  }
+});
+
+// صورة إشعار الدفع (للعميل والحرفي فقط).
+router.get('/:id/settlement/receipt', authenticate, async (req: AuthRequest, res: Response) => {
+  try {
+    const receipt = await getReceipt(String(req.params.id), req.userId!);
+    res.setHeader('Content-Type', receipt.mimeType);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(receipt.content);
+  } catch (err: any) {
+    sendError(res, err, 'تعذر جلب صورة الإشعار');
   }
 });
 
@@ -436,7 +534,8 @@ router.post('/:id/disputes', authenticate, async (req: AuthRequest, res: Respons
       req.app.get('io'),
       String(req.params.id),
       req.userId!,
-      String(req.body?.reason || '')
+      String(req.body?.reason || ''),
+      String(req.body?.category || 'OTHER')
     );
     res.status(201).json({ message: 'تم فتح النزاع وسيتواصل فريق المنصة خلال 24 ساعة', ...result });
   } catch (err: any) {
