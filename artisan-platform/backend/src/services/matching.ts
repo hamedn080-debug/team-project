@@ -1,10 +1,8 @@
 import { Server } from 'socket.io';
 import { prisma } from '../utils/prisma';
 
-export const WAVE_MS = 3 * 60 * 1000;
 export const URGENT_MS = 6 * 60 * 1000;
 export const CANCEL_MS = 15 * 60 * 1000;
-const WAVE_SIZE = 3;
 
 const busy = new Set<string>();
 
@@ -52,10 +50,8 @@ export async function offerNextWave(requestId: string, io?: Server) {
       io?.to(`request_${requestId}`).emit('request_update', { requestId, status: 'URGENT', urgent: true });
     }
 
-    const stillOpen = request.offers.some(
-      (offer) => offer.status === 'OFFERED' && offer.expiresAt.getTime() > Date.now()
-    );
-    if (stillOpen) return;
+    // الطلب يُعرض على كل الحرفيين المتاحين في نفس التخصص دفعة واحدة، وأول من يقبل يأخذه.
+    // في كل دورة نضيف فقط الحرفيين الجدد (من أصبح متاحاً بعد إنشاء الطلب).
     const excluded = request.offers.map((offer) => offer.artisanId);
     const artisans = await prisma.artisanProfile.findMany({
       where: {
@@ -78,8 +74,7 @@ export async function offerNextWave(requestId: string, io?: Server) {
         const verified = artisan.isVerified ? 1 : 0;
         return { artisan, distance, score: 0.45 * distanceScore + 0.35 * trust + 0.2 * verified };
       })
-      .sort((a, b) => b.score - a.score)
-      .slice(0, WAVE_SIZE);
+      .sort((a, b) => b.score - a.score);
 
     if (ranked.length === 0) {
       if (urgent && !request.urgent) {
@@ -98,7 +93,8 @@ export async function offerNextWave(requestId: string, io?: Server) {
     }
 
     const wave = request.wave + 1;
-    const expiresAt = new Date(Date.now() + WAVE_MS);
+    // العرض صالح لحد ما الطلب يتلغي تلقائياً، إلا لو قبله حرفي قبل كده.
+    const expiresAt = new Date(request.createdAt.getTime() + CANCEL_MS);
     await prisma.$transaction([
       prisma.serviceRequest.update({
         where: { id: requestId },

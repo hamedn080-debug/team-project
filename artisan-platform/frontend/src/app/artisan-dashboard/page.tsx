@@ -79,6 +79,10 @@ export default function ArtisanDashboard() {
       // الانتقال لصفحة المحادثة
       router.push(`/chat/${requestId}`);
     } catch (err: any) {
+      // لو حرفي تاني سبقك أو العرض انتهى، نشيل الطلب من القائمة
+      if (err.response?.status === 409 || err.response?.status === 400) {
+        setRequests((prev) => prev.filter((item) => item.requestId !== requestId));
+      }
       toast(err.response?.data?.error || 'حدث خطأ أثناء قبول الطلب', 'error');
     } finally {
       setLoadingId(null);
