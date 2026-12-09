@@ -30,7 +30,6 @@ export default function ArtisanProfilePage() {
     locationLat: 0,
     locationLng: 0,
   });
-  const [verify, setVerify] = useState({ nationalId: '', fullNameOnId: '' });
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [videoDuration, setVideoDuration] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -73,21 +72,6 @@ export default function ArtisanProfilePage() {
       setMessage('تم حفظ الملف');
     } catch (err: any) {
       setMessage(err.response?.data?.error || 'تعذر الحفظ');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const sendVerification = async () => {
-    setSaving(true);
-    setMessage('');
-    try {
-      const { data } = await api.post('/artisans/me/verification', verify);
-      setVerify({ nationalId: '', fullNameOnId: '' });
-      setMessage(data.message);
-      await load();
-    } catch (err: any) {
-      setMessage(err.response?.data?.error || 'تعذر إرسال التوثيق');
     } finally {
       setSaving(false);
     }
@@ -216,33 +200,17 @@ export default function ArtisanProfilePage() {
             {STATUS_LABEL[profile.verificationStatus] || profile.verificationStatus}
           </span>
         </div>
-        <p className="mb-3 text-sm text-muted">
-          يُراجع الرقم الوطني داخل الإدارة فقط، ولا يُحفظ في الملف العام بعد القرار.
-        </p>
         {latest?.reviewNote && <p className="mb-3 text-sm text-ink">ملاحظة المراجعة: {latest.reviewNote}</p>}
+        <p className="mb-3 text-sm text-muted">
+          وثّق حسابك بتأكيد Gmail وصورة البطاقة وصورتك الشخصية. العملاء بيشوفوا علامة «موثّق» في ملفك.
+        </p>
         {canVerify && (
-          <div className="space-y-3">
-            <input
-              value={verify.fullNameOnId}
-              onChange={(e) => setVerify({ ...verify, fullNameOnId: e.target.value })}
-              placeholder="الاسم كما في البطاقة"
-              className="w-full rounded-xl border border-line bg-card p-3 text-ink"
-            />
-            <input
-              value={verify.nationalId}
-              onChange={(e) => setVerify({ ...verify, nationalId: e.target.value })}
-              placeholder="الرقم الوطني (11 رقماً)"
-              inputMode="numeric"
-              className="w-full rounded-xl border border-line bg-card p-3 text-ink"
-            />
-            <button
-              onClick={sendVerification}
-              disabled={saving}
-              className="w-full rounded-xl bg-accent py-3 font-bold text-white disabled:opacity-50"
-            >
-              إرسال طلب التوثيق
-            </button>
-          </div>
+          <button
+            onClick={() => router.push('/verify')}
+            className="w-full rounded-xl bg-accent py-3 font-bold text-white"
+          >
+            توثيق الحساب
+          </button>
         )}
       </section>
 

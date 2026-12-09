@@ -83,7 +83,7 @@ router.get('/incoming', authenticate, requireRole('ARTISAN'), async (req: AuthRe
 
     const offers = await prisma.requestOffer.findMany({
       where: { artisanId: profile.id, status: 'OFFERED', expiresAt: { gt: new Date() } },
-      include: { request: true },
+      include: { request: { include: { client: { select: { identityStatus: true, emailVerifiedAt: true } } } } },
       orderBy: { createdAt: 'desc' },
     });
 
@@ -98,6 +98,7 @@ router.get('/incoming', authenticate, requireRole('ARTISAN'), async (req: AuthRe
         expiresAt: offer.expiresAt,
         wave: offer.wave,
         urgent: offer.request.urgent,
+        clientVerified: offer.request.client.identityStatus === 'VERIFIED',
       })),
     });
   } catch (err: any) {

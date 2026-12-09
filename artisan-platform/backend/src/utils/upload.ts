@@ -55,3 +55,17 @@ export const uploadReceipt = multer({
     cb(null, true);
   },
 });
+
+// صور توثيق الهوية (البطاقة + صورة شخصية) تُحفظ في قاعدة البيانات، خاصة بالإدارة، بحد 5 ميجابايت للصورة.
+export const uploadIdentity = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 2 },
+  fileFilter: (_req, file, cb) => {
+    const ok = ['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype);
+    if (!ok) {
+      cb(new Error('يُسمح بصور JPG أو PNG أو WEBP فقط'));
+      return;
+    }
+    cb(null, true);
+  },
+});

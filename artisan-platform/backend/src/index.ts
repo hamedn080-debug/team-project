@@ -10,6 +10,7 @@ import artisanRoutes from './routes/artisan.routes';
 import adminRoutes from './routes/admin.routes';
 import notificationRoutes from './routes/notification.routes';
 import pwaRoutes from './routes/pwa.routes';
+import verificationRoutes from './routes/verification.routes';
 import { uploadDir } from './utils/upload';
 import { runMatchingTick } from './services/matching';
 import { sendUserMessage, systemMessage } from './services/chat';
@@ -76,6 +77,7 @@ app.use('/api/artisans', artisanRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/pwa', pwaRoutes);
+app.use('/api/verification', verificationRoutes);
 
 // إعداد أحداث Socket.io (للاتصال الفوري)
 io.on('connection', (socket) => {

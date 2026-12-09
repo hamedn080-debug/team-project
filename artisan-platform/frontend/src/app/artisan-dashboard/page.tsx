@@ -105,6 +105,7 @@ export default function ArtisanDashboard() {
             <h3 className="text-lg font-bold text-ink-strong">{req.serviceType}</h3>
             <p className="mt-1 text-sm text-ink">{req.description}</p>
             {req.urgent && <p className="mt-1 text-xs font-bold text-accent">طلب عاجل</p>}
+            {req.clientVerified && <p className="mt-1 text-xs font-bold text-green-700">✓ عميل موثّق</p>}
             {req.distanceKm !== undefined && <p className="mt-1 text-xs text-muted">يبعد حوالي {req.distanceKm} كم</p>}
             <div className="mt-3 flex flex-wrap gap-2">
               <button

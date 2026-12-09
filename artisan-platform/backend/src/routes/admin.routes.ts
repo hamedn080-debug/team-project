@@ -4,6 +4,7 @@ import { authenticate, requireRole, AuthRequest } from '../middlewares/auth';
 import { recomputeTrust } from '../services/trust';
 import { decideDispute, getDisputeEvidence, listDisputes } from '../services/disputes';
 import { getReceipt, SettlementError } from '../services/settlement';
+import { getIdentityImage, listIdentityRequests, reviewIdentity } from '../services/verification';
 import { AccessError } from '../utils/access';
 import { createSignedVideoUrl } from '../utils/storage';
 import { notify } from '../services/notifications';
@@ -246,73 +247,32 @@ router.post('/disputes/:id/decide', authenticate, requireRole('ADMIN'), async (r
   }
 });
 
-router.get('/verifications', authenticate, requireRole('ADMIN'), async (_req: AuthRequest, res: Response) => {
+// طلبات توثيق الهوية (عملاء وحرفيون): القائمة والصور والقرار.
+router.get('/verifications', authenticate, requireRole('ADMIN'), async (req: AuthRequest, res: Response) => {
   try {
-    const requests = await prisma.verificationRequest.findMany({
-      where: { status: 'PENDING' },
-      orderBy: { createdAt: 'asc' },
-      include: {
-        artisan: {
-          select: {
-            id: true,
-            specialty: true,
-            serviceArea: true,
-            user: { select: { fullName: true, phone: true } },
-          },
-        },
-      },
-    });
-
-    res.json({ requests });
+    res.json({ requests: await listIdentityRequests(String(req.query.status || 'PENDING')) });
   } catch (err: any) {
     res.status(500).json({ error: 'تعذر جلب طلبات التوثيق', details: err.message });
   }
 });
 
+router.get('/verifications/:id/:kind', authenticate, requireRole('ADMIN'), async (req: AuthRequest, res: Response) => {
+  try {
+    const image = await getIdentityImage(String(req.params.id), String(req.params.kind));
+    res.setHeader('Content-Type', image.mimeType);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(image.content);
+  } catch (err: any) {
+    if (err instanceof AccessError) return res.status(err.status).json({ error: err.message });
+    res.status(500).json({ error: 'تعذر جلب الصورة', details: err.message });
+  }
+});
+
 router.post('/verifications/:id/review', authenticate, requireRole('ADMIN'), async (req: AuthRequest, res: Response) => {
   try {
-    const id = String(req.params.id);
-    const decision = req.body.decision;
-    const reviewNote = String(req.body.reviewNote || '').trim();
-
-    if (decision !== 'APPROVED' && decision !== 'REJECTED') {
-      return res.status(400).json({ error: 'القرار يجب أن يكون قبولاً أو رفضاً' });
-    }
-
-    const existing = await prisma.verificationRequest.findUnique({ where: { id } });
-    if (!existing || existing.status !== 'PENDING') {
-      return res.status(404).json({ error: 'طلب التوثيق غير موجود أو تمت مراجعته' });
-    }
-
-    const approved = decision === 'APPROVED';
-
-    await prisma.$transaction([
-      prisma.verificationRequest.update({
-        where: { id },
-        data: {
-          status: decision,
-          reviewNote,
-          reviewedAt: new Date(),
-          nationalId: null,
-        },
-      }),
-      prisma.artisanProfile.update({
-        where: { id: existing.artisanId },
-        data: {
-          isVerified: approved,
-          verificationStatus: approved ? 'VERIFIED' : 'REJECTED',
-        },
-      }),
-    ]);
-
-    // عامل التحقق يدخل في معادلة درجة الثقة، لذا يُعاد احتسابها فوراً.
-    await recomputeTrust(existing.artisanId);
-
-    res.json({
-      message: approved ? 'تم توثيق الحرفي ومسح الرقم الوطني من السجل' : 'تم رفض الطلب ومسح الرقم الوطني من السجل',
-      verificationStatus: approved ? 'VERIFIED' : 'REJECTED',
-    });
+    res.json(await reviewIdentity(String(req.params.id), String(req.body?.decision || ''), String(req.body?.reviewNote || '')));
   } catch (err: any) {
+    if (err instanceof AccessError) return res.status(err.status).json({ error: err.message });
     res.status(500).json({ error: 'تعذر حفظ قرار التوثيق', details: err.message });
   }
 });

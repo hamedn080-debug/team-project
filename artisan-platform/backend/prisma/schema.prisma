@@ -15,6 +15,11 @@ model User {
   passwordHash String
   role         String   @default("CLIENT") // CLIENT, ARTISAN, ADMIN
   createdAt    DateTime @default(now())
+  // حساب Gmail يُحفظ بعد تأكيده بكود فقط
+  email           String?   @unique
+  emailVerifiedAt DateTime?
+  // NONE | PENDING | VERIFIED | REJECTED — توثيق الهوية (اختياري) للعميل والحرفي
+  identityStatus  String    @default("NONE")
 
   artisanProfile ArtisanProfile?
   requests       ServiceRequest[]
@@ -23,6 +28,42 @@ model User {
   pwaInstall     PwaInstall?
   reviewsGiven   Review[]         @relation("Review_reviewerIdToUser")
   reviewsReceived Review[]        @relation("Review_targetIdToUser")
+  emailCodes      EmailVerificationCode[]
+  identityRequests IdentityVerification[]
+}
+
+// كود تأكيد الإيميل (يُخزَّن مُشفَّراً، صالح 10 دقائق، 5 محاولات كحد أقصى).
+model EmailVerificationCode {
+  id        String    @id @default(uuid())
+  userId    String
+  email     String
+  codeHash  String
+  attempts  Int       @default(0)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+// طلب توثيق هوية: صورة البطاقة/الرقم الوطني وصورة شخصية. الصور خاصة بالإدارة فقط وتبقى محفوظة.
+model IdentityVerification {
+  id           String    @id @default(uuid())
+  userId       String
+  fullNameOnId String
+  idImage      Bytes
+  idMime       String
+  selfieImage  Bytes
+  selfieMime   String
+  // PENDING | APPROVED | REJECTED
+  status       String    @default("PENDING")
+  reviewNote   String    @default("")
+  createdAt    DateTime  @default(now())
+  reviewedAt   DateTime?
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
 }
 
 // 2. جدول طلبات الخدمة
@@ -212,7 +253,7 @@ model PortfolioVideo {
   artisan         ArtisanProfile @relation(fields: [artisanId], references: [id], onDelete: Cascade)
 }
 
-// طلب توثيق خاص بالإدارة. الرقم الوطني يُمسح بعد القبول أو الرفض.
+// طلب توثيق قديم (رقم وطني نصي). استُبدل بـ IdentityVerification ولم يعد مستخدماً.
 model VerificationRequest {
   id           String         @id @default(uuid())
   artisanId    String

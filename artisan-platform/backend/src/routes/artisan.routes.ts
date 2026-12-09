@@ -280,52 +280,6 @@ router.put('/me', authenticate, requireRole('ARTISAN'), async (req: AuthRequest,
   }
 });
 
-router.post('/me/verification', authenticate, requireRole('ARTISAN'), async (req: AuthRequest, res: Response) => {
-  try {
-    const nationalId = String(req.body.nationalId || '').trim();
-    const fullNameOnId = String(req.body.fullNameOnId || '').trim();
-
-    if (!/^\d{11}$/.test(nationalId)) {
-      return res.status(400).json({ error: 'الرقم الوطني يجب أن يكون 11 رقماً' });
-    }
-    if (fullNameOnId.length < 3) {
-      return res.status(400).json({ error: 'اكتب الاسم كما هو في البطاقة' });
-    }
-
-    const profile = await prisma.artisanProfile.findUnique({ where: { userId: req.userId } });
-    if (!profile) {
-      return res.status(404).json({ error: 'ملف الحرفي غير موجود' });
-    }
-    if (profile.verificationStatus === 'PENDING') {
-      return res.status(400).json({ error: 'لديك طلب توثيق قيد المراجعة' });
-    }
-    if (profile.isVerified) {
-      return res.status(400).json({ error: 'حسابك موثق بالفعل' });
-    }
-
-    await prisma.verificationRequest.create({
-      data: {
-        artisanId: profile.id,
-        nationalId,
-        fullNameOnId,
-        status: 'PENDING',
-      },
-    });
-
-    await prisma.artisanProfile.update({
-      where: { id: profile.id },
-      data: { verificationStatus: 'PENDING', isVerified: false },
-    });
-
-    res.status(201).json({
-      message: 'تم إرسال طلب التوثيق. سيظهر للإدارة ناتج المراجعة فقط بعد القرار.',
-      verificationStatus: 'PENDING',
-    });
-  } catch (err: any) {
-    res.status(500).json({ error: 'تعذر إرسال طلب التوثيق', details: err.message });
-  }
-});
-
 router.post(
   '/me/photos',
   authenticate,

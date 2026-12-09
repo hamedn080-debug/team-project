@@ -77,6 +77,32 @@ const DECISIONS: { id: string; label: string; className: string }[] = [
 
 const when = (value?: string | null) => (value ? new Date(value).toLocaleString('ar-SD') : '—');
 
+// صورة خاصة (بطاقة، صورة شخصية) تُجلب بالتوكن وتُعرض من الذاكرة.
+function AdminImage({ url, alt }: { url: string; alt: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let objectUrl: string | null = null;
+    api
+      .get(url, { responseType: 'blob' })
+      .then((res) => {
+        objectUrl = URL.createObjectURL(res.data);
+        setSrc(objectUrl);
+      })
+      .catch(() => setFailed(true));
+    return () => {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [url]);
+  if (failed) return <p className="text-xs text-rose-700">تعذر تحميل الصورة</p>;
+  if (!src) return <p className="text-xs text-muted">جاري التحميل...</p>;
+  return (
+    <a href={src} target="_blank" rel="noreferrer">
+      <img src={src} alt={alt} className="w-full h-40 object-contain rounded-lg border border-line bg-white" />
+    </a>
+  );
+}
+
 // صورة إشعار الدفع تُجلب بالتوكن لأنها خاصة.
 function ReceiptPreview({ requestId }: { requestId: string }) {
   const [src, setSrc] = useState<string | null>(null);
@@ -344,15 +370,28 @@ export default function AdminPage() {
         <div className="space-y-3">
           {verifications.map((item) => (
             <article key={item.id} className="bg-card border border-line border-r-4 border-r-amber-500 rounded-2xl p-4 shadow-sm">
-              <h2 className="font-bold">{item.artisan.user.fullName}</h2>
-              <p className="text-sm text-muted mt-1">{item.artisan.specialty} — {item.artisan.serviceArea}</p>
-              <p className="text-sm mt-2">الاسم في البطاقة: {item.fullNameOnId}</p>
-              <p className="text-sm">الرقم الوطني: {item.nationalId}</p>
-              <p className="text-sm text-muted">الهاتف: {item.artisan.user.phone}</p>
+              <div className="flex items-center justify-between">
+                <h2 className="font-bold">{item.user.fullName}</h2>
+                <span className="text-xs bg-sand px-2 py-0.5 rounded-full">{item.user.role === 'ARTISAN' ? 'حرفي' : 'عميل'}</span>
+              </div>
+              <p className="text-sm text-muted mt-1">الهاتف: {item.user.phone}</p>
+              <p className="text-sm text-muted">Gmail المؤكَّد: <span dir="ltr">{item.user.email || '—'}</span></p>
+              <p className="text-sm mt-2">الاسم في البطاقة: <span className="font-bold">{item.fullNameOnId}</span></p>
+              <p className="text-xs text-muted">أُرسل: {new Date(item.createdAt).toLocaleString('ar-SD')}</p>
+              <div className="grid grid-cols-2 gap-2 mt-3">
+                <div>
+                  <p className="text-xs text-muted mb-1">صورة البطاقة</p>
+                  <AdminImage url={`/admin/verifications/${item.id}/id`} alt="صورة البطاقة" />
+                </div>
+                <div>
+                  <p className="text-xs text-muted mb-1">الصورة الشخصية</p>
+                  <AdminImage url={`/admin/verifications/${item.id}/selfie`} alt="الصورة الشخصية" />
+                </div>
+              </div>
               <input
                 value={notes[item.id] || ''}
                 onChange={(e) => setNotes({ ...notes, [item.id]: e.target.value })}
-                placeholder="ملاحظة للحرفي (اختياري)"
+                placeholder="ملاحظة (إجبارية عند الرفض)"
                 className="w-full border border-line rounded-lg p-3 mt-3"
               />
               <div className="flex gap-2 mt-3">
@@ -365,7 +404,7 @@ export default function AdminPage() {
                 </button>
                 <button
                   onClick={() => reviewVerification(item.id, 'REJECTED')}
-                  disabled={busy === item.id}
+                  disabled={busy === item.id || (notes[item.id] || '').trim().length < 3}
                   className="flex-1 bg-rose-600 text-white py-2 rounded-lg disabled:opacity-50"
                 >
                   رفض
