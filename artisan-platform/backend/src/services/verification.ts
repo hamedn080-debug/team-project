@@ -57,7 +57,7 @@ export async function getMyVerification(userId: string) {
     emailVerified: Boolean(user.emailVerifiedAt),
     identityStatus,
     latest,
-    mailConfigured: mailConfigured(),
+    mailConfigured: mailConfigured() || process.env.MAIL_DEV_LOG === 'true',
   };
 }
 
@@ -79,9 +79,11 @@ export async function sendEmailCode(userId: string, rawEmail: unknown) {
     throw new AccessError(429, 'طلبت أكواد كثيرة. حاول بعد ساعة');
   }
 
-  const production = process.env.NODE_ENV === 'production';
-  if (!mailConfigured() && production) {
-    throw new AccessError(503, 'خدمة إرسال الإيميل غير مهيأة حالياً');
+  // بدون SMTP نرفض الإرسال، إلا إذا فُعّل وضع التطوير صراحة (MAIL_DEV_LOG=true) فيُطبع الكود في السجل.
+  // (لا نعتمد على NODE_ENV لأن Render لا يضبطه افتراضياً.)
+  const devLog = process.env.MAIL_DEV_LOG === 'true';
+  if (!mailConfigured() && !devLog) {
+    throw new AccessError(503, 'خدمة إرسال الإيميل غير مهيأة حالياً. تواصل مع إدارة المنصة');
   }
 
   const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
@@ -96,12 +98,19 @@ export async function sendEmailCode(userId: string, rawEmail: unknown) {
   ]);
 
   if (mailConfigured()) {
-    await sendMail(
+    try {
+      await sendMail(
       email,
       'كود تأكيد الإيميل',
       `كود تأكيد إيميلك هو: ${code}\nالكود صالح لمدة 10 دقائق. لو ما طلبته، تجاهل الرسالة.`,
       `<div dir="rtl" style="font-family:sans-serif"><p>كود تأكيد إيميلك هو:</p><p style="font-size:28px;font-weight:bold;letter-spacing:4px">${code}</p><p>الكود صالح لمدة 10 دقائق. لو ما طلبته، تجاهل الرسالة.</p></div>`
-    );
+      );
+    } catch (err: any) {
+      // نُلغي الكود حتى لا يُحسب ضمن حد الإرسال، ونطبع السبب الحقيقي في سجل السيرفر.
+      console.error('تعذر إرسال إيميل التأكيد:', err?.message || err);
+      await prisma.emailVerificationCode.deleteMany({ where: { userId, usedAt: null } });
+      throw new AccessError(502, 'تعذر إرسال الإيميل حالياً. حاول بعد شوية');
+    }
   } else {
     // بيئة التطوير فقط: لا توجد خدمة إيميل، فنطبع الكود في سجل السيرفر.
     console.log(`[dev] كود تأكيد ${email}: ${code}`);
