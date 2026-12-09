@@ -105,7 +105,7 @@ router.get('/', async (req, res: Response) => {
           user: { select: { fullName: true, phone: true } },
           _count: {
             select: {
-              portfolioPhotos: true,
+              portfolioPhotos: { where: { storagePath: { not: '' } } },
               videos: { where: { status: 'VERIFIED' } },
               acceptedRequests: { where: { status: 'COMPLETED' } },
             },
