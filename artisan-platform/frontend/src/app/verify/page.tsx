@@ -4,11 +4,8 @@ import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 
 type Verification = {
-  email: string | null;
-  emailVerified: boolean;
   identityStatus: string;
   latest: { status: string; reviewNote: string; createdAt: string; reviewedAt: string | null } | null;
-  mailConfigured: boolean;
 };
 
 const STATUS: Record<string, { label: string; className: string }> = {
@@ -24,9 +21,6 @@ const inputClass =
 export default function VerifyPage() {
   const router = useRouter();
   const [state, setState] = useState<Verification | null>(null);
-  const [email, setEmail] = useState('');
-  const [code, setCode] = useState('');
-  const [codeSent, setCodeSent] = useState(false);
   const [fullNameOnId, setFullNameOnId] = useState('');
   const [idImage, setIdImage] = useState<File | null>(null);
   const [selfie, setSelfie] = useState<File | null>(null);
@@ -37,7 +31,6 @@ export default function VerifyPage() {
     try {
       const { data } = await api.get('/verification/me');
       setState(data);
-      if (data.email) setEmail(data.email);
     } catch (err: any) {
       setMessage({ text: err.response?.data?.error || 'تعذر تحميل حالة التوثيق', error: true });
     }
@@ -63,22 +56,6 @@ export default function VerifyPage() {
     }
   };
 
-  const sendCode = () =>
-    run(async () => {
-      const { data } = await api.post('/verification/email/send-code', { email });
-      setCodeSent(true);
-      return data.message;
-    });
-
-  const confirmCode = () =>
-    run(async () => {
-      const { data } = await api.post('/verification/email/verify', { code });
-      setState(data.verification);
-      setCode('');
-      setCodeSent(false);
-      return data.message;
-    });
-
   const submitIdentity = () =>
     run(async () => {
       const body = new FormData();
@@ -101,7 +78,7 @@ export default function VerifyPage() {
   }
 
   const status = STATUS[state.identityStatus] || STATUS.NONE;
-  const canSubmit = state.emailVerified && (state.identityStatus === 'NONE' || state.identityStatus === 'REJECTED');
+  const canSubmit = (state.identityStatus === 'NONE' || state.identityStatus === 'REJECTED');
 
   return (
     <main className="min-h-screen bg-surface p-4 pb-24 text-ink" dir="rtl">
@@ -118,7 +95,7 @@ export default function VerifyPage() {
           <span className={`rounded-full px-3 py-1 text-sm ${status.className}`}>{status.label}</span>
         </div>
         <p className="mt-2 text-sm text-muted">
-          التوثيق اختياري، لكنو بيزيد ثقة الطرف التاني فيك. بيتم في خطوتين: تأكيد Gmail، وبعدو صورة البطاقة وصورتك الشخصية.
+          التوثيق اختياري، لكنو بيزيد ثقة الطرف التاني فيك. ارفع صورة البطاقة أو الرقم الوطني وصورتك الشخصية، والإدارة بتراجعها.
         </p>
         {state.identityStatus === 'REJECTED' && state.latest?.reviewNote && (
           <p className="mt-2 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">سبب الرفض: {state.latest.reviewNote}</p>
@@ -131,61 +108,8 @@ export default function VerifyPage() {
         </p>
       )}
 
-      <section className="mb-4 space-y-3 rounded-2xl border border-line bg-card p-4 shadow-sm">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="font-bold text-ink-strong">1. حساب Gmail</h2>
-          {state.emailVerified && <span className="rounded-full bg-green-100 px-3 py-1 text-xs text-green-800">✓ مؤكَّد</span>}
-        </div>
-        {state.emailVerified ? (
-          <p className="text-sm">{state.email}</p>
-        ) : !state.mailConfigured ? (
-          <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
-            تأكيد الإيميل غير متاح حالياً لأن خدمة إرسال الإيميل لم تُفعَّل بعد في المنصة.
-          </p>
-        ) : (
-          <>
-            <input
-              type="email"
-              dir="ltr"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@gmail.com"
-              className={inputClass}
-            />
-            <button
-              onClick={sendCode}
-              disabled={busy || !email.trim()}
-              className="w-full rounded-xl bg-primary py-3 font-bold text-white disabled:opacity-50"
-            >
-              {codeSent ? 'إرسال كود جديد' : 'إرسال كود التأكيد'}
-            </button>
-            {codeSent && (
-              <>
-                <input
-                  value={code}
-                  onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  inputMode="numeric"
-                  dir="ltr"
-                  placeholder="الكود (6 أرقام)"
-                  className={`${inputClass} text-center tracking-widest`}
-                />
-                <button
-                  onClick={confirmCode}
-                  disabled={busy || code.length !== 6}
-                  className="w-full rounded-xl bg-accent py-3 font-bold text-white disabled:opacity-50"
-                >
-                  تأكيد الكود
-                </button>
-                <p className="text-xs text-muted">الكود صالح 10 دقائق. لو ما لقيتو، شوف مجلد الرسائل غير المرغوبة (Spam).</p>
-              </>
-            )}
-          </>
-        )}
-      </section>
-
-      <section className={`space-y-3 rounded-2xl border border-line bg-card p-4 shadow-sm ${state.emailVerified ? '' : 'opacity-60'}`}>
-        <h2 className="font-bold text-ink-strong">2. صورة البطاقة والصورة الشخصية</h2>
-        {!state.emailVerified && <p className="text-sm text-muted">أكّد حساب Gmail أولاً.</p>}
+      <section className="space-y-3 rounded-2xl border border-line bg-card p-4 shadow-sm">
+        <h2 className="font-bold text-ink-strong">صورة البطاقة والصورة الشخصية</h2>
         {state.identityStatus === 'PENDING' && (
           <p className="text-sm text-amber-800">طلبك وصل الإدارة وقيد المراجعة. بيوصلك إشعار بالنتيجة.</p>
         )}

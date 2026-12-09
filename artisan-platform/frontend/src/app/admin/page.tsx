@@ -375,7 +375,6 @@ export default function AdminPage() {
                 <span className="text-xs bg-sand px-2 py-0.5 rounded-full">{item.user.role === 'ARTISAN' ? 'حرفي' : 'عميل'}</span>
               </div>
               <p className="text-sm text-muted mt-1">الهاتف: {item.user.phone}</p>
-              <p className="text-sm text-muted">Gmail المؤكَّد: <span dir="ltr">{item.user.email || '—'}</span></p>
               <p className="text-sm mt-2">الاسم في البطاقة: <span className="font-bold">{item.fullNameOnId}</span></p>
               <p className="text-xs text-muted">أُرسل: {new Date(item.createdAt).toLocaleString('ar-SD')}</p>
               <div className="grid grid-cols-2 gap-2 mt-3">

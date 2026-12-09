@@ -2,7 +2,7 @@ import { Router, Response } from 'express';
 import { authenticate, AuthRequest } from '../middlewares/auth';
 import { AccessError } from '../utils/access';
 import { uploadIdentity } from '../utils/upload';
-import { getMyVerification, sendEmailCode, submitIdentity, verifyEmailCode } from '../services/verification';
+import { getMyVerification, submitIdentity } from '../services/verification';
 
 const router = Router();
 
@@ -17,23 +17,6 @@ router.get('/me', authenticate, async (req: AuthRequest, res: Response) => {
     res.json(await getMyVerification(req.userId!));
   } catch (err: any) {
     sendError(res, err, 'تعذر جلب حالة التوثيق');
-  }
-});
-
-router.post('/email/send-code', authenticate, async (req: AuthRequest, res: Response) => {
-  try {
-    const result = await sendEmailCode(req.userId!, req.body?.email);
-    res.json({ message: `أرسلنا كود التأكيد إلى ${result.email}`, ...result });
-  } catch (err: any) {
-    sendError(res, err, 'تعذر إرسال كود التأكيد');
-  }
-});
-
-router.post('/email/verify', authenticate, async (req: AuthRequest, res: Response) => {
-  try {
-    res.json({ message: 'تم تأكيد الإيميل', verification: await verifyEmailCode(req.userId!, req.body?.code) });
-  } catch (err: any) {
-    sendError(res, err, 'تعذر تأكيد الكود');
   }
 });
 

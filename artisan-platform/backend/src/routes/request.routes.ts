@@ -83,7 +83,7 @@ router.get('/incoming', authenticate, requireRole('ARTISAN'), async (req: AuthRe
 
     const offers = await prisma.requestOffer.findMany({
       where: { artisanId: profile.id, status: 'OFFERED', expiresAt: { gt: new Date() } },
-      include: { request: { include: { client: { select: { identityStatus: true, emailVerifiedAt: true } } } } },
+      include: { request: { include: { client: { select: { identityStatus: true } } } } },
       orderBy: { createdAt: 'desc' },
     });
 
