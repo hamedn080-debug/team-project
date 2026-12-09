@@ -214,7 +214,7 @@ export default function ArtisanProfilePage() {
         </div>
         {latest?.reviewNote && <p className="mb-3 text-sm text-ink">ملاحظة المراجعة: {latest.reviewNote}</p>}
         <p className="mb-3 text-sm text-muted">
-          وثّق حسابك بتأكيد Gmail وصورة البطاقة وصورتك الشخصية. العملاء بيشوفوا علامة «موثّق» في ملفك.
+          وثّق حسابك بصورة البطاقة وصورتك الشخصية. العملاء بيشوفوا علامة «موثّق» في ملفك.
         </p>
         {canVerify && (
           <button
