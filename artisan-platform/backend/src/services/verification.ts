@@ -109,7 +109,9 @@ export async function sendEmailCode(userId: string, rawEmail: unknown) {
       // نُلغي الكود حتى لا يُحسب ضمن حد الإرسال، ونطبع السبب الحقيقي في سجل السيرفر.
       console.error('تعذر إرسال إيميل التأكيد:', err?.message || err);
       await prisma.emailVerificationCode.deleteMany({ where: { userId, usedAt: null } });
-      throw new AccessError(502, 'تعذر إرسال الإيميل حالياً. حاول بعد شوية');
+      // نُظهر سبب الفشل مختصراً (بلا أي مفاتيح) ليسهل التشخيص من المتصفح.
+      const reason = String(err?.message || err).replace(/\s+/g, ' ').slice(0, 200);
+      throw new AccessError(502, `تعذر إرسال الإيميل حالياً. السبب: ${reason}`);
     }
   } else {
     // بيئة التطوير فقط: لا توجد خدمة إيميل، فنطبع الكود في سجل السيرفر.
