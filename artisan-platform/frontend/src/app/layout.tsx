@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import "./globals.css";
 import PwaRegister from "@/components/PwaRegister";
 import FloatingMenu from "@/components/FloatingMenu";
+import ArtisanBell from "@/components/ArtisanBell";
 import ToastProvider from "@/components/Toast";
 
 export const metadata: Metadata = {
@@ -35,6 +36,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           {children}
           <Suspense fallback={null}>
             <FloatingMenu />
+            <ArtisanBell />
           </Suspense>
         </ToastProvider>
         <PwaRegister />
