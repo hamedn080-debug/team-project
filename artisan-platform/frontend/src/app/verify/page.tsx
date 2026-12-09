@@ -138,6 +138,10 @@ export default function VerifyPage() {
         </div>
         {state.emailVerified ? (
           <p className="text-sm">{state.email}</p>
+        ) : !state.mailConfigured ? (
+          <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+            تأكيد الإيميل غير متاح حالياً لأن خدمة إرسال الإيميل لم تُفعَّل بعد في المنصة.
+          </p>
         ) : (
           <>
             <input
