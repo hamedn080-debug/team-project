@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { api } from '@/lib/api';
+import { api, mediaUrl } from '@/lib/api';
 
 const SPECIALTIES = ['كهربائي', 'سباك', 'نجار', 'نقاش', 'حداد', 'فني تكييف'];
 
@@ -32,6 +32,7 @@ export default function ArtisanProfilePage() {
   });
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [videoDuration, setVideoDuration] = useState(0);
+  const [previews, setPreviews] = useState<Record<string, string | null>>({});
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
 
@@ -140,6 +141,17 @@ export default function ArtisanProfilePage() {
       setMessage(err.response?.data?.error || 'تعذر رفع الفيديو');
     } finally {
       setSaving(false);
+    }
+  };
+
+  // معاينة الحرفي لفيديوهاته حتى قبل موافقة الإدارة.
+  const previewVideo = async (videoId: string) => {
+    try {
+      const { data } = await api.get(`/artisans/me/videos/${videoId}/url`);
+      setPreviews((prev) => ({ ...prev, [videoId]: data.url }));
+      if (!data.url) setMessage('المعاينة غير متاحة لهذا الفيديو');
+    } catch (err: any) {
+      setMessage(err.response?.data?.error || 'تعذر تحميل الفيديو');
     }
   };
 
@@ -292,7 +304,13 @@ export default function ArtisanProfilePage() {
         <div className="grid grid-cols-2 gap-3">
           {profile.portfolioPhotos?.map((photo: any) => (
             <div key={photo.id} className="relative">
-              <img src={photo.url} alt="عمل سابق" className="h-32 w-full rounded-xl object-cover" />
+              {photo.storagePath ? (
+                <img src={mediaUrl(photo.url)} alt="عمل سابق" className="h-32 w-full rounded-xl object-cover" />
+              ) : (
+                <div className="flex h-32 w-full items-center justify-center rounded-xl bg-sand p-2 text-center text-xs text-muted">
+                  صورة قديمة ضاعت من السيرفر. احذفها وارفعها من جديد
+                </div>
+              )}
               <button
                 onClick={() => deletePhoto(photo.id)}
                 className="absolute left-2 top-2 rounded-lg bg-card px-2 py-1 text-xs text-rose-600"
@@ -310,7 +328,7 @@ export default function ArtisanProfilePage() {
       <section className="mt-4 rounded-2xl border border-line bg-card p-4 shadow-sm">
         <h2 className="mb-1 font-bold text-ink-strong">فيديوهات قصيرة موثقة</h2>
         <p className="mb-3 text-xs text-muted">
-          ارفع فيديو مدته 5-35 ثانية لأعمالك الفعلية. يظهر في ملفك العام بعد مراجعة الإدارة.
+          ارفع فيديو مدته 5-35 ثانية لأعمالك الفعلية. الفيديو ما بيظهر للعملاء إلا بعد ما الإدارة توافق عليهو، لكن إنت بتقدر تعاينو هنا.
         </p>
         <input
           type="file"
@@ -339,6 +357,17 @@ export default function ArtisanProfilePage() {
         <div className="grid grid-cols-2 gap-3">
           {(profile.videos || []).map((video: any) => (
             <div key={video.id} className="rounded-2xl border border-line p-3">
+              {previews[video.id] ? (
+                <video src={previews[video.id] || undefined} controls autoPlay className="mb-2 h-32 w-full rounded-lg bg-black object-contain" />
+              ) : (
+                <button
+                  onClick={() => previewVideo(video.id)}
+                  className="mb-2 flex h-32 w-full flex-col items-center justify-center gap-1 rounded-lg bg-primary text-white"
+                >
+                  <span className="text-2xl">▶</span>
+                  <span className="text-xs">معاينة</span>
+                </button>
+              )}
               <p className="text-xs text-muted">🎬 {video.durationSeconds} ثانية</p>
               <span
                 className={`mt-2 inline-block rounded-full px-2 py-0.5 text-xs ${

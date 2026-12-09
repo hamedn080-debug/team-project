@@ -5,7 +5,14 @@ import { Router, Response } from 'express';
 import { prisma } from '../utils/prisma';
 import { authenticate, requireRole, AuthRequest } from '../middlewares/auth';
 import { uploadDir, uploadPhoto, uploadVideo } from '../utils/upload';
-import { uploadVideoObject, removeVideoObject, createSignedVideoUrl } from '../utils/storage';
+import {
+  uploadVideoObject,
+  removeVideoObject,
+  createSignedVideoUrl,
+  uploadPhotoObject,
+  removePhotoObject,
+  createSignedPhotoUrl,
+} from '../utils/storage';
 import { listArtisanReviews } from '../services/reviews';
 
 const router = Router();
@@ -33,7 +40,12 @@ const publicProfileSelect = {
   responseRate: true,
   tenureFactor: true,
   user: { select: { id: true, fullName: true, phone: true, createdAt: true } },
-  portfolioPhotos: { select: { id: true, url: true, createdAt: true }, orderBy: { createdAt: 'desc' as const } },
+  // الصور القديمة المحفوظة على قرص السيرفر ضاعت مع إعادة التشغيل، فلا تُعرض للعامة.
+  portfolioPhotos: {
+    where: { storagePath: { not: '' } },
+    select: { id: true, url: true, createdAt: true },
+    orderBy: { createdAt: 'desc' as const },
+  },
   videos: {
     where: { status: 'VERIFIED' },
     select: { id: true, mimeType: true, durationSeconds: true, createdAt: true },
@@ -129,6 +141,39 @@ router.get('/', async (req, res: Response) => {
   }
 });
 
+// عرض صورة من معرض الحرفي (عام): توجيه لرابط موقّع مؤقت من Supabase Storage.
+router.get('/photos/:photoId/content', async (req, res: Response) => {
+  try {
+    const photo = await prisma.portfolioPhoto.findUnique({
+      where: { id: String(req.params.photoId) },
+      select: { storagePath: true },
+    });
+    if (!photo?.storagePath) return res.status(404).json({ error: 'الصورة غير موجودة' });
+    const url = await createSignedPhotoUrl(photo.storagePath);
+    res.setHeader('Cache-Control', 'public, max-age=1800');
+    res.redirect(302, url);
+  } catch (err: any) {
+    res.status(500).json({ error: 'تعذر جلب الصورة', details: err.message });
+  }
+});
+
+// معاينة الحرفي لفيديوهاته (حتى قبل مراجعة الإدارة): رابط موقّع مؤقت.
+router.get('/me/videos/:videoId/url', authenticate, requireRole('ARTISAN'), async (req: AuthRequest, res: Response) => {
+  try {
+    const profile = await prisma.artisanProfile.findUnique({ where: { userId: req.userId } });
+    if (!profile) return res.status(404).json({ error: 'ملف الحرفي غير موجود' });
+    const video = await prisma.portfolioVideo.findFirst({
+      where: { id: String(req.params.videoId), artisanId: profile.id },
+      select: { storagePath: true },
+    });
+    if (!video) return res.status(404).json({ error: 'الفيديو غير موجود' });
+    if (!video.storagePath) return res.json({ url: null });
+    res.json({ url: await createSignedVideoUrl(video.storagePath) });
+  } catch (err: any) {
+    res.status(500).json({ error: 'تعذر تجهيز معاينة الفيديو', details: err.message });
+  }
+});
+
 // بث محتوى الفيديو الموثق (عام).
 router.get('/videos/:videoId/content', async (req, res: Response) => {
   try {
@@ -219,6 +264,11 @@ router.get('/me', authenticate, requireRole('ARTISAN'), async (req: AuthRequest,
       where: { userId: req.userId },
       select: {
         ...publicProfileSelect,
+        // الحرفي يرى كل صوره، والقديمة معلّمة ليحذفها ويرفعها من جديد.
+        portfolioPhotos: {
+          select: { id: true, url: true, storagePath: true, createdAt: true },
+          orderBy: { createdAt: 'desc' as const },
+        },
         videos: {
           select: { id: true, mimeType: true, durationSeconds: true, status: true, reviewNote: true, createdAt: true },
           orderBy: { createdAt: 'desc' as const },
@@ -303,20 +353,23 @@ router.post(
         include: { _count: { select: { portfolioPhotos: true } } },
       });
       if (!profile) {
-        fs.unlink(req.file.path, () => undefined);
         return res.status(404).json({ error: 'ملف الحرفي غير موجود' });
       }
       if (profile._count.portfolioPhotos >= MAX_PHOTOS) {
-        fs.unlink(req.file.path, () => undefined);
         return res.status(400).json({ error: `الحد الأقصى ${MAX_PHOTOS} صور` });
       }
 
-      const base = process.env.PUBLIC_BASE_URL || `http://localhost:${process.env.PORT || 5000}`;
+      // الصورة تُحفظ في Supabase Storage، ورابطها يمر عبر الـ API (مسار نسبي يكمّله الموقع).
+      const storagePath = await uploadPhotoObject(req.file.buffer, req.file.mimetype, profile.id);
+      const id = randomUUID();
       const photo = await prisma.portfolioPhoto.create({
         data: {
+          id,
           artisanId: profile.id,
-          url: `${base}/uploads/${req.file.filename}`,
+          storagePath,
+          url: `/api/artisans/photos/${id}/content`,
         },
+        select: { id: true, url: true, createdAt: true },
       });
 
       res.status(201).json({ message: 'تمت إضافة الصورة', photo });
@@ -342,8 +395,12 @@ router.delete('/me/photos/:photoId', authenticate, requireRole('ARTISAN'), async
     }
 
     await prisma.portfolioPhoto.delete({ where: { id: photo.id } });
-    const filename = path.basename(photo.url);
-    fs.unlink(path.join(uploadDir, filename), () => undefined);
+    if (photo.storagePath) {
+      await removePhotoObject(photo.storagePath);
+    } else {
+      // صور قديمة كانت على قرص السيرفر
+      fs.unlink(path.join(uploadDir, path.basename(photo.url)), () => undefined);
+    }
 
     res.json({ message: 'تم حذف الصورة' });
   } catch (err: any) {

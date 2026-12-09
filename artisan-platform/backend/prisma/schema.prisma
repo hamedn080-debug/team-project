@@ -228,11 +228,12 @@ model ArtisanProfile {
   offers               RequestOffer[]
 }
 
-// صور معرض الأعمال. الرابط فقط، بلا بيانات هوية.
+// صور معرض الأعمال. الملف في Supabase Storage (storagePath)، والرابط يمر عبر الـ API.
 model PortfolioPhoto {
-  id        String         @id @default(uuid())
-  artisanId String
-  url       String
+  id          String         @id @default(uuid())
+  artisanId   String
+  url         String
+  storagePath String         @default("")
   createdAt DateTime       @default(now())
   artisan   ArtisanProfile @relation(fields: [artisanId], references: [id], onDelete: Cascade)
 }

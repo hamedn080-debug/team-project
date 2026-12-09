@@ -1,22 +1,13 @@
 import fs from 'fs';
 import path from 'path';
-import { randomUUID } from 'crypto';
 import multer from 'multer';
 
 export const uploadDir = path.join(process.cwd(), 'uploads');
 fs.mkdirSync(uploadDir, { recursive: true });
 
-const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, uploadDir),
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    const safeExt = ['.jpg', '.jpeg', '.png', '.webp'].includes(ext) ? ext : '.jpg';
-    cb(null, `${randomUUID()}${safeExt}`);
-  },
-});
-
+// صور المعرض تُحفظ في الذاكرة ثم تُرفع إلى Supabase Storage (قرص Render مؤقت ويُمسح عند إعادة التشغيل).
 export const uploadPhoto = multer({
-  storage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 2 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     const ok = ['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype);

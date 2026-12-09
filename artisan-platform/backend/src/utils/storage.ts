@@ -21,6 +21,45 @@ function getClient(): SupabaseClient {
   return client;
 }
 
+// صور المعرض في نفس حاوية الفيديوهات افتراضياً (مجلد photos/)، أو حاوية مستقلة عبر SUPABASE_PHOTO_BUCKET.
+function photoBucket(): string {
+  return process.env.SUPABASE_PHOTO_BUCKET || videoBucket();
+}
+
+const PHOTO_EXT_BY_MIME: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
+
+// يرفع صورة المعرض إلى Supabase Storage ويعيد مسارها.
+export async function uploadPhotoObject(buffer: Buffer, mimeType: string, artisanId: string): Promise<string> {
+  const ext = PHOTO_EXT_BY_MIME[mimeType] || 'jpg';
+  const objectPath = `photos/${artisanId}/${randomUUID()}.${ext}`;
+  const { error } = await getClient()
+    .storage.from(photoBucket())
+    .upload(objectPath, buffer, { contentType: mimeType, upsert: false });
+  if (error) throw new Error(error.message);
+  return objectPath;
+}
+
+export async function removePhotoObject(objectPath: string): Promise<void> {
+  if (!objectPath) return;
+  try {
+    await getClient().storage.from(photoBucket()).remove([objectPath]);
+  } catch {
+    /* نتجاهل أخطاء الحذف */
+  }
+}
+
+export async function createSignedPhotoUrl(objectPath: string, expiresInSeconds = 3600): Promise<string> {
+  const { data, error } = await getClient()
+    .storage.from(photoBucket())
+    .createSignedUrl(objectPath, expiresInSeconds);
+  if (error || !data) throw new Error(error?.message || 'تعذر إنشاء رابط الصورة');
+  return data.signedUrl;
+}
+
 const EXT_BY_MIME: Record<string, string> = {
   'video/mp4': 'mp4',
   'video/webm': 'webm',
