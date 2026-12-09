@@ -7,11 +7,11 @@ import nodemailer, { Transporter } from 'nodemailer';
 let transporter: Transporter | null = null;
 
 function fromAddress(): string {
-  return process.env.MAIL_FROM || process.env.SMTP_FROM || process.env.SMTP_USER || '';
+  return (process.env.MAIL_FROM || process.env.FROM_EMAIL || process.env.SMTP_FROM || process.env.SMTP_USER || '').trim();
 }
 
 function useBrevo(): boolean {
-  return Boolean(process.env.BREVO_API_KEY);
+  return Boolean(process.env.BREVO_API_KEY?.trim());
 }
 
 export function mailConfigured(): boolean {
@@ -39,7 +39,7 @@ async function sendWithBrevo(to: string, subject: string, text: string, html?: s
   const res = await fetch('https://api.brevo.com/v3/smtp/email', {
     method: 'POST',
     headers: {
-      'api-key': process.env.BREVO_API_KEY as string,
+      'api-key': (process.env.BREVO_API_KEY as string).trim(),
       'Content-Type': 'application/json',
       Accept: 'application/json',
     },
@@ -62,5 +62,9 @@ export async function sendMail(to: string, subject: string, text: string, html?:
     await sendWithBrevo(to, subject, text, html);
     return;
   }
-  await getTransporter().sendMail({ from: fromAddress(), to, subject, text, html });
+  try {
+    await getTransporter().sendMail({ from: fromAddress(), to, subject, text, html });
+  } catch (err: any) {
+    throw new Error(`SMTP (لم يُعثر على BREVO_API_KEY): ${err?.message || err}`);
+  }
 }
