@@ -84,7 +84,7 @@ export async function listIdentityRequests(status = 'PENDING') {
       reviewNote: true,
       createdAt: true,
       reviewedAt: true,
-      user: { select: { id: true, fullName: true, phone: true, email: true, role: true, createdAt: true } },
+      user: { select: { id: true, fullName: true, phone: true, role: true, createdAt: true } },
     },
   });
   return items;
