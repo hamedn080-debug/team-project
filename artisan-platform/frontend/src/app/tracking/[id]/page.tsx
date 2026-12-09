@@ -59,9 +59,6 @@ function TrackingContent() {
 
   const deadline = new Date(request.createdAt).getTime() + 15 * 60 * 1000;
   const remainingSec = Math.max(0, Math.floor((deadline - now) / 1000));
-  const offerLeft = request.expiresAt
-    ? Math.max(0, Math.floor((new Date(request.expiresAt).getTime() - now) / 1000))
-    : null;
   const mm = String(Math.floor(remainingSec / 60)).padStart(2, '0');
   const ss = String(remainingSec % 60).padStart(2, '0');
 
@@ -107,8 +104,11 @@ function TrackingContent() {
         )}
         {(request.status === 'SEARCHING' || request.status === 'URGENT') && (
           <>
-            <p className="text-sm">الموجة الحالية: {request.wave || 0} — عروض مفتوحة: {request.offeredCount}</p>
-            {offerLeft !== null && <p className="text-sm">ينتهي عرض هذه الموجة خلال {offerLeft} ثانية</p>}
+            <p className="text-sm">
+              {request.offeredCount > 0
+                ? `الطلب وصل ${request.offeredCount} حرفي. أول واحد يقبل بياخدو.`
+                : 'ما في حرفي متاح في التخصص ده هسي. بنعرضو أول ما يتوفّر واحد.'}
+            </p>
             <p className="text-2xl font-bold text-primary">{mm}:{ss}</p>
             <p className="text-xs text-muted">يُلغى الطلب تلقائياً إذا لم يُقبل خلال 15 دقيقة</p>
           </>

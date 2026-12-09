@@ -250,6 +250,11 @@ function ArtisanPublicContent() {
             اطلب الآن
           </button>
         </div>
+        {!phone && (
+          <p className="mt-2 text-center text-sm text-muted">
+            <a href="/login" className="font-bold text-primary underline">سجّل دخول</a> عشان تشوف رقم الحرفي وتتواصل معاهو.
+          </p>
+        )}
       </section>
 
       {/* تفصيل درجة الثقة */}

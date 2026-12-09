@@ -38,3 +38,17 @@ export const requireRole = (...roles: string[]) => {
     next();
   };
 };
+// مصادقة اختيارية: تقرأ التوكن إن وُجد وكان صالحاً، ولا ترفض الطلب بدونه.
+export const optionalAuth = (req: AuthRequest, _res: Response, next: NextFunction) => {
+  const token = req.headers.authorization?.split(' ')[1];
+  if (token) {
+    try {
+      const decoded = jwt.verify(token, process.env.JWT_SECRET!) as { userId: string; role: string };
+      req.userId = decoded.userId;
+      req.role = decoded.role;
+    } catch {
+      // توكن غير صالح: نعامله كزائر
+    }
+  }
+  next();
+};

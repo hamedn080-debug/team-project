@@ -3,7 +3,7 @@ import path from 'path';
 import { randomUUID } from 'crypto';
 import { Router, Response } from 'express';
 import { prisma } from '../utils/prisma';
-import { authenticate, requireRole, AuthRequest } from '../middlewares/auth';
+import { authenticate, optionalAuth, requireRole, AuthRequest } from '../middlewares/auth';
 import { uploadDir, uploadPhoto, uploadVideo } from '../utils/upload';
 import {
   uploadVideoObject,
@@ -56,7 +56,8 @@ const publicProfileSelect = {
 };
 
 // البحث والتصفية المتقدمة للحرفيين (عام، بلا مصادقة).
-router.get('/', async (req, res: Response) => {
+// رقم التلفون يظهر للمستخدمين المسجّلين فقط.
+router.get('/', optionalAuth, async (req: AuthRequest, res: Response) => {
   try {
     const { q, specialty, serviceArea, verifiedOnly, badgeOnly, sort } = req.query as Record<string, string>;
 
@@ -118,7 +119,7 @@ router.get('/', async (req, res: Response) => {
       artisans: artisans.map((artisan) => ({
         id: artisan.id,
         fullName: artisan.user.fullName,
-        phone: artisan.user.phone,
+        phone: req.userId ? artisan.user.phone : '',
         specialty: artisan.specialty,
         serviceArea: artisan.serviceArea,
         bio: artisan.bio,
@@ -203,7 +204,7 @@ router.get('/videos/:videoId/content', async (req, res: Response) => {
 });
 
 // خلاصة الفيديوهات القصيرة الموثقة (عام) — تُغذّي صفحة الفيديوهات.
-router.get('/videos', async (req, res: Response) => {
+router.get('/videos', optionalAuth, async (req: AuthRequest, res: Response) => {
   try {
     const page = Math.max(1, parseInt(String(req.query.page ?? '1'), 10) || 1);
     const limit = Math.min(30, Math.max(1, parseInt(String(req.query.limit ?? '10'), 10) || 10));
@@ -241,7 +242,7 @@ router.get('/videos', async (req, res: Response) => {
         createdAt: video.createdAt,
         artisanId: video.artisan.id,
         fullName: video.artisan.user.fullName,
-        phone: video.artisan.user.phone,
+        phone: req.userId ? video.artisan.user.phone : '',
         specialty: video.artisan.specialty,
         serviceArea: video.artisan.serviceArea,
         bio: video.artisan.bio,
@@ -519,7 +520,7 @@ router.get('/:id/reviews', async (req, res: Response) => {
   }
 });
 
-router.get('/:id', async (req, res: Response) => {
+router.get('/:id', optionalAuth, async (req: AuthRequest, res: Response) => {
   try {
     const profile = await prisma.artisanProfile.findUnique({
       where: { id: String(req.params.id) },
@@ -528,8 +529,14 @@ router.get('/:id', async (req, res: Response) => {
     if (!profile) {
       return res.status(404).json({ error: 'الحرفي غير موجود' });
     }
-    const { _count, ...rest } = profile;
-    res.json({ profile: { ...rest, completedJobs: _count.acceptedRequests } });
+    const { _count, user, ...rest } = profile;
+    res.json({
+      profile: {
+        ...rest,
+        user: { ...user, phone: req.userId ? user.phone : '' },
+        completedJobs: _count.acceptedRequests,
+      },
+    });
   } catch (err: any) {
     res.status(500).json({ error: 'تعذر جلب ملف الحرفي', details: err.message });
   }

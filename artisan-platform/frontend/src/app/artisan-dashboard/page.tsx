@@ -32,12 +32,19 @@ export default function ArtisanDashboard() {
     const newSocket = io(API_ORIGIN, { auth: { token: localStorage.getItem('token') || '' } });
     setSocket(newSocket);
 
-    // الانضمام لغرفة الحرفي (يُحدَّد من التوكن في الخادم)
-    newSocket.emit('join_artisan');
+    const loadOffers = () =>
+      api.get('/requests/incoming')
+        .then(({ data }) => setRequests(data.offers))
+        .catch(() => undefined);
 
-    api.get('/requests/incoming')
-      .then(({ data }) => setRequests(data.offers))
-      .catch(() => undefined);
+    // الانضمام لغرفة الحرفي عند كل اتصال، لأن الغرفة تضيع لو انقطع الاتصال (مثلاً لما السيرفر ينوم ويصحى)،
+    // وبعدها نجيب العروض من جديد عشان ما يفوت الحرفي طلب وصل أثناء الانقطاع.
+    newSocket.on('connect', () => {
+      newSocket.emit('join_artisan');
+      loadOffers();
+    });
+    // احتياط: تحديث العروض كل 30 ثانية لو الاتصال اللحظي ما شغّال
+    const poll = setInterval(loadOffers, 30_000);
 
     newSocket.on('new_request', (data) => {
       setRequests((prev) => [data, ...prev.filter((item) => item.requestId !== data.requestId)]);
@@ -48,6 +55,7 @@ export default function ArtisanDashboard() {
     });
 
     return () => {
+      clearInterval(poll);
       newSocket.disconnect();
     };
   }, [router, toast]);
@@ -71,6 +79,10 @@ export default function ArtisanDashboard() {
       // الانتقال لصفحة المحادثة
       router.push(`/chat/${requestId}`);
     } catch (err: any) {
+      // لو حرفي تاني سبقك أو العرض انتهى، نشيل الطلب من القائمة
+      if (err.response?.status === 409 || err.response?.status === 400) {
+        setRequests((prev) => prev.filter((item) => item.requestId !== requestId));
+      }
       toast(err.response?.data?.error || 'حدث خطأ أثناء قبول الطلب', 'error');
     } finally {
       setLoadingId(null);
