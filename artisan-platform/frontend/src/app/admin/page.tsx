@@ -52,6 +52,14 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'requests', label: 'الطلبات' },
 ];
 
+const REQUEST_STATUS: Record<string, string> = {
+  SEARCHING: 'بيدوّر على حرفي',
+  URGENT: 'عاجل، بيدوّر على حرفي',
+  MATCHED: 'متطابق، الشغل جاري',
+  COMPLETED: 'منفّذ',
+  CANCELLED: 'ملغي',
+};
+
 const PAYMENT_LABEL: Record<string, string> = {
   UNSET: 'غير محدّد',
   PENDING_ACK: 'بانتظار الإقرار',
@@ -563,7 +571,7 @@ export default function AdminPage() {
             <article key={item.id} className="bg-card border border-line border-r-4 border-r-primary rounded-2xl p-4 shadow-sm">
               <div className="flex items-center justify-between">
                 <h2 className="font-bold">{item.serviceType}</h2>
-                <span className="text-xs text-muted">{item.status}{item.urgent ? ' — عاجل' : ''}</span>
+                <span className="text-xs text-muted">{REQUEST_STATUS[item.status] || item.status}{item.urgent ? ' — عاجل' : ''}</span>
               </div>
               <p className="text-sm text-muted mt-1">
                 العميل: {item.client.fullName} — {item.client.phone}

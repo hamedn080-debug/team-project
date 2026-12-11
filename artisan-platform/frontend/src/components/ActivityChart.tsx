@@ -124,7 +124,7 @@ export default function ActivityChart() {
             value={fmt(months.thisMonth)}
             note={
               <span className="text-muted">
-                {delta === 0 ? 'نفس ' : delta > 0 ? `▲ ${deltaText(delta)} أكتر من ` : `▼ ${deltaText(-delta)} أقل من `}
+                {delta === 0 ? 'زي ' : delta > 0 ? `▲ ${deltaText(delta)} أكتر من ` : `▼ ${deltaText(-delta)} أقل من `}
                 نفس الفترة الشهر الماضي ({fmt(months.lastMonthToDate)})
               </span>
             }

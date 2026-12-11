@@ -189,7 +189,9 @@ export function RequestInsights() {
 
           <div className="grid gap-4 md:grid-cols-2">
             <Card title="الطلبات الما لقت حرفي" subtitle="حسب التخصص والمنطقة — دي الأماكن المحتاجة حرفيين">
-              {o.unmet.length === 0 ? (
+              {o.funnel.created === 0 ? (
+                <Empty text="ما في طلبات في الفترة دي" />
+              ) : o.unmet.length === 0 ? (
                 <Empty text="كل الطلبات لقت حرفي 👍" />
               ) : (
                 <Bars
