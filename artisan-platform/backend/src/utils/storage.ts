@@ -4,7 +4,7 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
 // اسم حاوية التخزين في Supabase Storage (قابل للتغيير عبر المتغيّرات البيئية).
 // نقرؤه وقت الاستخدام لأن متغيّرات البيئة تُحمَّل بعد استيراد الوحدات.
 function videoBucket(): string {
-  return process.env.SUPABASE_VIDEO_BUCKET || 'videos';
+  return process.env.SUPABASE_VIDEO_BUCKET?.trim() || 'videos';
 }
 
 let client: SupabaseClient | null = null;
@@ -12,8 +12,8 @@ let client: SupabaseClient | null = null;
 // ننشئ عميل Supabase عند أول استخدام فقط، برسالة واضحة إن كانت الإعدادات ناقصة.
 function getClient(): SupabaseClient {
   if (client) return client;
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY;
+  const url = process.env.SUPABASE_URL?.trim();
+  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY)?.trim();
   if (!url || !key) {
     throw new Error('إعدادات Supabase Storage ناقصة: عيّن SUPABASE_URL و SUPABASE_SERVICE_ROLE_KEY في ملف .env');
   }
@@ -23,7 +23,7 @@ function getClient(): SupabaseClient {
 
 // صور المعرض في نفس حاوية الفيديوهات افتراضياً (مجلد photos/)، أو حاوية مستقلة عبر SUPABASE_PHOTO_BUCKET.
 function photoBucket(): string {
-  return process.env.SUPABASE_PHOTO_BUCKET || videoBucket();
+  return process.env.SUPABASE_PHOTO_BUCKET?.trim() || videoBucket();
 }
 
 const PHOTO_EXT_BY_MIME: Record<string, string> = {
@@ -73,7 +73,8 @@ export async function uploadVideoObject(buffer: Buffer, mimeType: string, artisa
   const { error } = await getClient()
     .storage.from(videoBucket())
     .upload(objectPath, buffer, { contentType: mimeType, upsert: false });
-  if (error) throw new Error(error.message);
+  // نكتب اسم الحاوية في الخطأ عشان نعرف لو الإعداد غلط
+  if (error) throw new Error(`${error.message} (bucket: ${JSON.stringify(videoBucket())})`);
   return objectPath;
 }
 
