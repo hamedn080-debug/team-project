@@ -3,8 +3,15 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
 // اسم حاوية التخزين في Supabase Storage (قابل للتغيير عبر المتغيّرات البيئية).
 // نقرؤه وقت الاستخدام لأن متغيّرات البيئة تُحمَّل بعد استيراد الوحدات.
+// نقرأ المتغير حتى لو اسمه فيه مسافة زائدة (مثلاً اتلصق غلط في Render).
+function env(name: string): string | undefined {
+  const key = Object.keys(process.env).find((k) => k.trim() === name);
+  return key ? process.env[key]?.trim() || undefined : undefined;
+}
+
+// الأسماء الافتراضية مطابقة للحاويات الموجودة في مشروع Supabase.
 function videoBucket(): string {
-  return process.env.SUPABASE_VIDEO_BUCKET?.trim() || 'videos';
+  return env('SUPABASE_VIDEO_BUCKET') || 'portfolio-videos';
 }
 
 let client: SupabaseClient | null = null;
@@ -12,8 +19,8 @@ let client: SupabaseClient | null = null;
 // ننشئ عميل Supabase عند أول استخدام فقط، برسالة واضحة إن كانت الإعدادات ناقصة.
 function getClient(): SupabaseClient {
   if (client) return client;
-  const url = process.env.SUPABASE_URL?.trim();
-  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY)?.trim();
+  const url = env('SUPABASE_URL');
+  const key = env('SUPABASE_SERVICE_ROLE_KEY') || env('SUPABASE_KEY');
   if (!url || !key) {
     throw new Error('إعدادات Supabase Storage ناقصة: عيّن SUPABASE_URL و SUPABASE_SERVICE_ROLE_KEY في ملف .env');
   }
@@ -21,9 +28,9 @@ function getClient(): SupabaseClient {
   return client;
 }
 
-// صور المعرض في نفس حاوية الفيديوهات افتراضياً (مجلد photos/)، أو حاوية مستقلة عبر SUPABASE_PHOTO_BUCKET.
+// صور المعرض في حاوية portfolio-photos افتراضياً، أو حاوية أخرى عبر SUPABASE_PHOTO_BUCKET.
 function photoBucket(): string {
-  return process.env.SUPABASE_PHOTO_BUCKET?.trim() || videoBucket();
+  return env('SUPABASE_PHOTO_BUCKET') || 'portfolio-photos';
 }
 
 const PHOTO_EXT_BY_MIME: Record<string, string> = {
