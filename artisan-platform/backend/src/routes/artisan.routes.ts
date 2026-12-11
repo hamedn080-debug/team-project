@@ -417,7 +417,8 @@ router.post(
   (req, res, next) => {
     uploadVideo.single('video')(req, res, (err: any) => {
       if (err) {
-        return res.status(400).json({ error: err.message || 'تعذر رفع الفيديو' });
+        const message = err.code === 'LIMIT_FILE_SIZE' ? 'حجم الفيديو أكبر من 25 ميجابايت' : err.message;
+        return res.status(400).json({ error: message || 'تعذر رفع الفيديو' });
       }
       next();
     });
@@ -458,7 +459,8 @@ router.post(
 
       res.status(201).json({ message: 'تم رفع الفيديو وسيظهر بعد مراجعة الإدارة', video });
     } catch (err: any) {
-      res.status(500).json({ error: 'تعذر حفظ الفيديو', details: err.message });
+      console.error('تعذر حفظ الفيديو', err);
+      res.status(500).json({ error: 'تعذر حفظ الفيديو', details: String(err?.message || err).slice(0, 200) });
     }
   }
 );

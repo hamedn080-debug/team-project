@@ -61,6 +61,11 @@ export default function UploadVideoPage() {
 
   const upload = async () => {
     if (!file || !meta) return;
+    // نفس حد السيرفر: نرفض الملف الكبير قبل ما يضيّع وقت الرفع
+    if (file.size > 25 * 1024 * 1024) {
+      setError(`حجم الفيديو ${(file.size / 1024 / 1024).toFixed(1)} ميجابايت، والحد الأقصى 25. صوّر فيديو أقصر أو بجودة أقل.`);
+      return;
+    }
     const body = new FormData();
     body.append('video', file);
     body.append('durationSeconds', String(meta.duration));
@@ -79,7 +84,16 @@ export default function UploadVideoPage() {
       toast('تم رفع الفيديو بنجاح');
     } catch (err: any) {
       setStatus('idle');
-      setError(err.response?.data?.error || 'حصل خطأ، حاول تاني');
+      const data = err.response?.data;
+      setError(
+        data?.error
+          ? data.details
+            ? `${data.error}: ${data.details}`
+            : data.error
+          : err.response
+            ? `حصل خطأ (${err.response.status})، حاول تاني`
+            : 'انقطع الاتصال أثناء الرفع. اتأكد من النت وحاول تاني'
+      );
       toast('حصل خطأ، حاول تاني', 'error');
     }
   };
