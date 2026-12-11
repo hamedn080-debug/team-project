@@ -8,6 +8,7 @@ import { getIdentityImage, listIdentityRequests, reviewIdentity } from '../servi
 import { AccessError } from '../utils/access';
 import { createSignedVideoUrl } from '../utils/storage';
 import { notify } from '../services/notifications';
+import { completedStats, Granularity } from '../services/stats';
 
 const router = Router();
 
@@ -90,6 +91,17 @@ router.get('/dashboard', authenticate, requireRole('ADMIN'), async (_req: AuthRe
 });
 
 // أحدث الطلبات لمتابعتها في لوحة الإدارة.
+// الطلبات المنفّذة مقسّمة بالأيام (آخر 30 يوم) أو الأسابيع (آخر 12) أو الأشهر (آخر 12)، مع مقارنة الشهر الحالي بالماضي.
+router.get('/stats/completed', authenticate, requireRole('ADMIN'), async (req: AuthRequest, res: Response) => {
+  const raw = String(req.query.granularity || 'month');
+  const granularity: Granularity = raw === 'day' || raw === 'week' ? raw : 'month';
+  try {
+    res.json(await completedStats(granularity));
+  } catch (err: any) {
+    res.status(500).json({ error: 'تعذر جلب الإحصائيات', details: err.message });
+  }
+});
+
 router.get('/requests', authenticate, requireRole('ADMIN'), async (_req: AuthRequest, res: Response) => {
   try {
     const requests = await prisma.serviceRequest.findMany({

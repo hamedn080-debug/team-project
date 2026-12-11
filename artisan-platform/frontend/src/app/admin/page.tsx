@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
+import CompletedChart from '@/components/CompletedChart';
 
 type Tab = 'dashboard' | 'verifications' | 'videos' | 'disputes' | 'requests';
 
@@ -356,6 +357,8 @@ export default function AdminPage() {
       {message && <p className="bg-card border border-line rounded-xl p-3 mb-4 text-sm">{message}</p>}
 
       {tab === 'dashboard' && (
+        <div className="space-y-4">
+        <CompletedChart />
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
           {kpis.map((kpi) => (
             <div key={kpi.label} className="bg-card border border-line rounded-2xl p-4 shadow-sm">
@@ -363,6 +366,7 @@ export default function AdminPage() {
               <p className="text-xs text-muted mt-1">{kpi.label}</p>
             </div>
           ))}
+        </div>
         </div>
       )}
 
