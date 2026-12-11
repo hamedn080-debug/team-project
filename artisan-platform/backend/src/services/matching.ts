@@ -31,7 +31,8 @@ export async function offerNextWave(requestId: string, io?: Server) {
     if (age >= CANCEL_MS) {
       await prisma.serviceRequest.update({
         where: { id: requestId },
-        data: { status: 'CANCELLED' },
+        // إلغاء تلقائي لأنو ما في حرفي قبل الطلب خلال المهلة
+        data: { status: 'CANCELLED', cancelKind: 'NO_ARTISAN', cancelledAt: new Date() },
       });
       await prisma.requestOffer.updateMany({
         where: { requestId, status: 'OFFERED' },

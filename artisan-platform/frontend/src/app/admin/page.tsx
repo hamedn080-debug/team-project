@@ -2,6 +2,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
+import ActivityChart from '@/components/ActivityChart';
+import { ArtisanInsights, RequestInsights } from '@/components/AdminInsights';
+import PendingPanel, { Pending } from '@/components/PendingPanel';
 
 type Tab = 'dashboard' | 'verifications' | 'videos' | 'disputes' | 'requests';
 
@@ -48,6 +51,14 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'disputes', label: 'النزاعات' },
   { id: 'requests', label: 'الطلبات' },
 ];
+
+const REQUEST_STATUS: Record<string, string> = {
+  SEARCHING: 'بيدوّر على حرفي',
+  URGENT: 'عاجل، بيدوّر على حرفي',
+  MATCHED: 'متطابق، الشغل جاري',
+  COMPLETED: 'منفّذ',
+  CANCELLED: 'ملغي',
+};
 
 const PAYMENT_LABEL: Record<string, string> = {
   UNSET: 'غير محدّد',
@@ -206,6 +217,7 @@ export default function AdminPage() {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
 
   const loadDashboard = useCallback(async () => {
     const { data } = await api.get('/admin/dashboard');
@@ -242,6 +254,20 @@ export default function AdminPage() {
       router.push('/');
     }
   }, [router]);
+
+  // الشغل المعلّق: يتحدّث كل دقيقة، وكل ما تتغيّر التبويبة (بعد أي قرار)
+  const loadPending = useCallback(() => {
+    api
+      .get('/admin/stats/pending')
+      .then(({ data }) => setPending(data))
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    loadPending();
+    const t = setInterval(loadPending, 60_000);
+    return () => clearInterval(t);
+  }, [loadPending, tab, verifications, videos, disputes]);
 
   useEffect(() => {
     setMessage('');
@@ -349,6 +375,26 @@ export default function AdminPage() {
             className={`px-4 py-2 rounded-lg ${tab === item.id ? 'bg-primary text-white' : 'bg-card border border-line'}`}
           >
             {item.label}
+            {(() => {
+              const count =
+                item.id === 'verifications'
+                  ? pending?.verifications.count
+                  : item.id === 'videos'
+                    ? pending?.videos.count
+                    : item.id === 'disputes'
+                      ? pending?.disputes.count
+                      : 0;
+              if (!count) return null;
+              const urgent = item.id === 'disputes' && (pending?.disputes.overdue ?? 0) > 0;
+              return (
+                <span
+                  aria-label={`${count} منتظرة`}
+                  className={`mr-2 inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-bold text-white ${urgent ? 'bg-rose-600' : 'bg-gold'}`}
+                >
+                  {count}
+                </span>
+              );
+            })()}
           </button>
         ))}
       </div>
@@ -356,6 +402,12 @@ export default function AdminPage() {
       {message && <p className="bg-card border border-line rounded-xl p-3 mb-4 text-sm">{message}</p>}
 
       {tab === 'dashboard' && (
+        <div className="space-y-6">
+        <PendingPanel pending={pending} onOpen={setTab} />
+        <ActivityChart />
+        <RequestInsights />
+        <ArtisanInsights />
+        <h2 className="text-lg font-bold text-ink-strong">مؤشرات عامة</h2>
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
           {kpis.map((kpi) => (
             <div key={kpi.label} className="bg-card border border-line rounded-2xl p-4 shadow-sm">
@@ -363,6 +415,7 @@ export default function AdminPage() {
               <p className="text-xs text-muted mt-1">{kpi.label}</p>
             </div>
           ))}
+        </div>
         </div>
       )}
 
@@ -518,7 +571,7 @@ export default function AdminPage() {
             <article key={item.id} className="bg-card border border-line border-r-4 border-r-primary rounded-2xl p-4 shadow-sm">
               <div className="flex items-center justify-between">
                 <h2 className="font-bold">{item.serviceType}</h2>
-                <span className="text-xs text-muted">{item.status}{item.urgent ? ' — عاجل' : ''}</span>
+                <span className="text-xs text-muted">{REQUEST_STATUS[item.status] || item.status}{item.urgent ? ' — عاجل' : ''}</span>
               </div>
               <p className="text-sm text-muted mt-1">
                 العميل: {item.client.fullName} — {item.client.phone}

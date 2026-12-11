@@ -8,6 +8,7 @@ import { getIdentityImage, listIdentityRequests, reviewIdentity } from '../servi
 import { AccessError } from '../utils/access';
 import { createSignedVideoUrl } from '../utils/storage';
 import { notify } from '../services/notifications';
+import { artisanStats, Granularity, Metric, overviewStats, pendingStats, Range, seriesStats } from '../services/stats';
 
 const router = Router();
 
@@ -90,6 +91,47 @@ router.get('/dashboard', authenticate, requireRole('ADMIN'), async (_req: AuthRe
 });
 
 // أحدث الطلبات لمتابعتها في لوحة الإدارة.
+// سلسلة زمنية بالأيام (آخر 30) أو الأسابيع (آخر 12) أو الأشهر (آخر 12)، مع مقارنة الشهر الحالي بالماضي.
+// metric: completed (الطلبات المنفّذة) | value (قيمة الشغل المنفّذ) | signups (تسجيلات جديدة، role: ALL|CLIENT|ARTISAN)
+router.get('/stats/series', authenticate, requireRole('ADMIN'), async (req: AuthRequest, res: Response) => {
+  const g = String(req.query.granularity || 'month');
+  const m = String(req.query.metric || 'completed');
+  const granularity: Granularity = g === 'day' || g === 'week' ? g : 'month';
+  const metric: Metric = m === 'value' || m === 'signups' ? m : 'completed';
+  try {
+    res.json(await seriesStats(metric, granularity, String(req.query.role || 'ALL')));
+  } catch (err: any) {
+    res.status(500).json({ error: 'تعذر جلب الإحصائيات', details: err.message });
+  }
+});
+
+// مسار الطلب، أسباب الإلغاء، الطلبات الما لقت حرفي، والطلبات حسب التخصص. range: this_month | last_month | 90d
+router.get('/stats/overview', authenticate, requireRole('ADMIN'), async (req: AuthRequest, res: Response) => {
+  const r = String(req.query.range || 'this_month');
+  const range: Range = r === 'last_month' || r === '90d' ? r : 'this_month';
+  try {
+    res.json(await overviewStats(range));
+  } catch (err: any) {
+    res.status(500).json({ error: 'تعذر جلب الإحصائيات', details: err.message });
+  }
+});
+
+router.get('/stats/pending', authenticate, requireRole('ADMIN'), async (_req: AuthRequest, res: Response) => {
+  try {
+    res.json(await pendingStats());
+  } catch (err: any) {
+    res.status(500).json({ error: 'تعذر جلب الشغل المعلّق', details: err.message });
+  }
+});
+
+router.get('/stats/artisans', authenticate, requireRole('ADMIN'), async (_req: AuthRequest, res: Response) => {
+  try {
+    res.json(await artisanStats());
+  } catch (err: any) {
+    res.status(500).json({ error: 'تعذر جلب ترتيب الحرفيين', details: err.message });
+  }
+});
+
 router.get('/requests', authenticate, requireRole('ADMIN'), async (_req: AuthRequest, res: Response) => {
   try {
     const requests = await prisma.serviceRequest.findMany({
