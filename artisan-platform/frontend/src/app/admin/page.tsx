@@ -2,7 +2,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
-import CompletedChart from '@/components/CompletedChart';
+import ActivityChart from '@/components/ActivityChart';
+import { ArtisanInsights, RequestInsights } from '@/components/AdminInsights';
+import PendingPanel, { Pending } from '@/components/PendingPanel';
 
 type Tab = 'dashboard' | 'verifications' | 'videos' | 'disputes' | 'requests';
 
@@ -207,6 +209,7 @@ export default function AdminPage() {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
 
   const loadDashboard = useCallback(async () => {
     const { data } = await api.get('/admin/dashboard');
@@ -243,6 +246,20 @@ export default function AdminPage() {
       router.push('/');
     }
   }, [router]);
+
+  // الشغل المعلّق: يتحدّث كل دقيقة، وكل ما تتغيّر التبويبة (بعد أي قرار)
+  const loadPending = useCallback(() => {
+    api
+      .get('/admin/stats/pending')
+      .then(({ data }) => setPending(data))
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    loadPending();
+    const t = setInterval(loadPending, 60_000);
+    return () => clearInterval(t);
+  }, [loadPending, tab, verifications, videos, disputes]);
 
   useEffect(() => {
     setMessage('');
@@ -350,6 +367,26 @@ export default function AdminPage() {
             className={`px-4 py-2 rounded-lg ${tab === item.id ? 'bg-primary text-white' : 'bg-card border border-line'}`}
           >
             {item.label}
+            {(() => {
+              const count =
+                item.id === 'verifications'
+                  ? pending?.verifications.count
+                  : item.id === 'videos'
+                    ? pending?.videos.count
+                    : item.id === 'disputes'
+                      ? pending?.disputes.count
+                      : 0;
+              if (!count) return null;
+              const urgent = item.id === 'disputes' && (pending?.disputes.overdue ?? 0) > 0;
+              return (
+                <span
+                  aria-label={`${count} منتظرة`}
+                  className={`mr-2 inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-bold text-white ${urgent ? 'bg-rose-600' : 'bg-gold'}`}
+                >
+                  {count}
+                </span>
+              );
+            })()}
           </button>
         ))}
       </div>
@@ -357,8 +394,12 @@ export default function AdminPage() {
       {message && <p className="bg-card border border-line rounded-xl p-3 mb-4 text-sm">{message}</p>}
 
       {tab === 'dashboard' && (
-        <div className="space-y-4">
-        <CompletedChart />
+        <div className="space-y-6">
+        <PendingPanel pending={pending} onOpen={setTab} />
+        <ActivityChart />
+        <RequestInsights />
+        <ArtisanInsights />
+        <h2 className="text-lg font-bold text-ink-strong">مؤشرات عامة</h2>
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
           {kpis.map((kpi) => (
             <div key={kpi.label} className="bg-card border border-line rounded-2xl p-4 shadow-sm">

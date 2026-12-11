@@ -4,8 +4,23 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '@/lib/api';
 
 type Granularity = 'day' | 'week' | 'month';
+type Metric = 'completed' | 'value' | 'signups';
+type Role = 'ALL' | 'CLIENT' | 'ARTISAN';
+
+const METRICS: { id: Metric; label: string; title: string; unit: (n: string) => string }[] = [
+  { id: 'completed', label: 'الطلبات المنفّذة', title: 'الطلبات المنفّذة', unit: (n) => `${n} طلب` },
+  { id: 'value', label: 'قيمة الشغل', title: 'قيمة الشغل المنفّذ (جنيه)', unit: (n) => `${n} جنيه` },
+  { id: 'signups', label: 'تسجيلات جديدة', title: 'التسجيلات الجديدة', unit: (n) => `${n} مستخدم` },
+];
+
+const ROLES: { id: Role; label: string }[] = [
+  { id: 'ALL', label: 'الكل' },
+  { id: 'CLIENT', label: 'عملاء' },
+  { id: 'ARTISAN', label: 'حرفيين' },
+];
 type Bucket = { start: string; count: number; current: boolean };
 type Stats = {
+  metric: Metric;
   granularity: Granularity;
   buckets: Bucket[];
   total: number;
@@ -19,7 +34,10 @@ const OPTIONS: { id: Granularity; label: string; span: string }[] = [
 ];
 
 const TZ = 'Africa/Khartoum';
-const num = (n: number) => n.toLocaleString('ar-SD');
+const num = (n: number) => Math.round(n).toLocaleString('ar-SD');
+// أرقام المحور مختصرة للقيم الكبيرة (مثلاً ١٢ ألف)
+const tick = (n: number) =>
+  n >= 1_000_000 ? `${num(n / 1_000_000)} م` : n >= 10_000 ? `${num(n / 1000)} ألف` : num(n);
 
 function shortLabel(iso: string, g: Granularity) {
   const d = new Date(iso);
@@ -54,7 +72,9 @@ function Tile({ label, value, note }: { label: string; value: string; note?: Rea
   );
 }
 
-export default function CompletedChart() {
+export default function ActivityChart() {
+  const [metric, setMetric] = useState<Metric>('completed');
+  const [role, setRole] = useState<Role>('ALL');
   const [granularity, setGranularity] = useState<Granularity>('month');
   const [stats, setStats] = useState<Stats | null>(null);
   const [error, setError] = useState('');
@@ -64,7 +84,7 @@ export default function CompletedChart() {
   useEffect(() => {
     let alive = true;
     api
-      .get('/admin/stats/completed', { params: { granularity } })
+      .get('/admin/stats/series', { params: { granularity, metric, role } })
       .then(({ data }) => {
         if (!alive) return;
         setStats(data);
@@ -75,43 +95,79 @@ export default function CompletedChart() {
     return () => {
       alive = false;
     };
-  }, [granularity]);
+  }, [granularity, metric, role]);
 
   const view = useMemo(() => {
-    if (!stats || stats.granularity !== granularity) return null;
+    if (!stats || stats.granularity !== granularity || stats.metric !== metric) return null;
     const max = Math.max(0, ...stats.buckets.map((b) => b.count));
     const top = niceMax(max);
     const peak = max > 0 ? stats.buckets.findIndex((b) => b.count === max) : -1;
     return { max, top, peak };
-  }, [stats, granularity]);
+  }, [stats, granularity, metric]);
 
   const months = stats?.months;
   const delta = months ? months.thisMonth - months.lastMonthToDate : 0;
   const option = OPTIONS.find((o) => o.id === granularity)!;
+  // التسميات على طرفي الرسم تلتصق بالحافة عشان ما تطلع برة
+  const last = (stats?.buckets.length ?? 1) - 1;
+  const edge = (i: number) => (i === last ? 'right-0' : i === 0 ? 'left-0' : 'left-1/2 -translate-x-1/2');
+  const m = METRICS.find((x) => x.id === metric)!;
+  const fmt = (n: number) => (metric === 'value' ? `${num(n)} جنيه` : num(n));
+  const deltaText = (d: number) => (metric === 'value' ? `${num(d)} جنيه` : num(d));
 
   return (
     <section className="space-y-3">
       {months && (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
           <Tile
-            label="المنفّذة هذا الشهر"
-            value={num(months.thisMonth)}
+            label={`${m.label}: هذا الشهر`}
+            value={fmt(months.thisMonth)}
             note={
               <span className="text-muted">
-                {delta === 0 ? 'نفس ' : delta > 0 ? `▲ ${num(delta)} أكتر من ` : `▼ ${num(-delta)} أقل من `}
-                نفس الفترة الشهر الماضي ({num(months.lastMonthToDate)})
+                {delta === 0 ? 'نفس ' : delta > 0 ? `▲ ${deltaText(delta)} أكتر من ` : `▼ ${deltaText(-delta)} أقل من `}
+                نفس الفترة الشهر الماضي ({fmt(months.lastMonthToDate)})
               </span>
             }
           />
-          <Tile label="المنفّذة الشهر الماضي (كامل)" value={num(months.lastMonth)} />
-          {stats && <Tile label={`المجموع (${option.span})`} value={num(stats.total)} />}
+          <Tile label={`${m.label}: الشهر الماضي (كامل)`} value={fmt(months.lastMonth)} />
+          {stats && <Tile label={`المجموع (${option.span})`} value={fmt(stats.total)} />}
         </div>
       )}
 
       <div className="rounded-2xl border border-line bg-card p-4 shadow-sm">
+        <div className="mb-3 flex flex-wrap gap-2">
+          <div role="radiogroup" aria-label="المؤشر" className="flex flex-wrap rounded-xl border border-line bg-surface p-1">
+            {METRICS.map((x) => (
+              <button
+                key={x.id}
+                role="radio"
+                aria-checked={metric === x.id}
+                onClick={() => setMetric(x.id)}
+                className={`rounded-lg px-3 py-1 text-sm ${metric === x.id ? 'bg-accent text-white' : 'text-ink'}`}
+              >
+                {x.label}
+              </button>
+            ))}
+          </div>
+          {metric === 'signups' && (
+            <div role="radiogroup" aria-label="نوع المستخدم" className="flex rounded-xl border border-line bg-surface p-1">
+              {ROLES.map((x) => (
+                <button
+                  key={x.id}
+                  role="radio"
+                  aria-checked={role === x.id}
+                  onClick={() => setRole(x.id)}
+                  className={`rounded-lg px-3 py-1 text-sm ${role === x.id ? 'bg-primary text-white' : 'text-ink'}`}
+                >
+                  {x.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="font-bold text-ink-strong">الطلبات المنفّذة</h2>
+            <h2 className="font-bold text-ink-strong">{m.title}</h2>
             <p className="text-xs text-muted">{option.span} — بتوقيت الخرطوم</p>
           </div>
           <div className="flex items-center gap-2">
@@ -146,7 +202,7 @@ export default function CompletedChart() {
               <thead>
                 <tr className="border-b border-line text-muted">
                   <th className="py-2 text-right font-medium">الفترة</th>
-                  <th className="py-2 text-left font-medium">المنفّذة</th>
+                  <th className="py-2 text-left font-medium">{m.label}</th>
                 </tr>
               </thead>
               <tbody>
@@ -156,7 +212,7 @@ export default function CompletedChart() {
                       {fullLabel(b.start, granularity)}
                       {b.current && <span className="text-muted"> (لحد هسي)</span>}
                     </td>
-                    <td className="py-1.5 text-left tabular-nums">{num(b.count)}</td>
+                    <td className="py-1.5 text-left tabular-nums">{fmt(b.count)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -165,16 +221,16 @@ export default function CompletedChart() {
         )}
 
         {!error && stats && view && !showTable && (
-          <figure className="relative" aria-label={`الطلبات المنفّذة، ${option.span}`}>
+          <figure className="relative" aria-label={`${m.title}، ${option.span}`}>
             {stats.total === 0 && (
-              <p className="absolute inset-x-0 top-1/3 z-10 text-center text-sm text-muted">ما في طلبات منفّذة في الفترة دي</p>
+              <p className="absolute inset-x-0 top-1/3 z-10 text-center text-sm text-muted">ما في بيانات في الفترة دي</p>
             )}
             <div className="flex gap-2" dir="ltr">
               {/* المحور الرأسي */}
-              <div className="relative h-56 w-8 shrink-0 text-[11px] tabular-nums text-muted">
+              <div className="relative h-56 w-12 shrink-0 text-[11px] tabular-nums text-muted">
                 {[0, 1, 2, 3, 4].map((i) => (
                   <span key={i} className="absolute right-0 -translate-y-1/2" style={{ top: `${100 - i * 25}%` }}>
-                    {num((view.top / 4) * i)}
+                    {tick((view.top / 4) * i)}
                   </span>
                 ))}
               </div>
@@ -186,12 +242,12 @@ export default function CompletedChart() {
                   <div className="absolute inset-0 flex items-end">
                     {stats.buckets.map((b, i) => {
                       const h = (b.count / view.top) * 100;
-                      const label = i === view.peak || (b.current && b.count > 0);
+                      const label = i === view.peak;
                       return (
                         <button
                           key={b.start}
                           type="button"
-                          aria-label={`${fullLabel(b.start, granularity)}: ${num(b.count)} طلب منفّذ`}
+                          aria-label={`${fullLabel(b.start, granularity)}: ${m.unit(num(b.count))}`}
                           onPointerEnter={() => setHover(i)}
                           onPointerLeave={() => setHover((v) => (v === i ? null : v))}
                           onFocus={() => setHover(i)}
@@ -200,10 +256,10 @@ export default function CompletedChart() {
                         >
                           {label && (
                             <span
-                              className="absolute text-[11px] font-bold text-ink"
+                              className={`absolute whitespace-nowrap text-[11px] font-bold text-ink ${edge(i)}`}
                               style={{ bottom: `calc(${h}% + 4px)` }}
                             >
-                              {num(b.count)}
+                              {tick(b.count)}
                             </span>
                           )}
                           <span
@@ -223,7 +279,7 @@ export default function CompletedChart() {
                         left: `clamp(4.5rem, ${((hover + 0.5) / stats.buckets.length) * 100}%, calc(100% - 4.5rem))`,
                       }}
                     >
-                      <p className="text-base font-bold text-ink-strong">{num(stats.buckets[hover].count)} طلب</p>
+                      <p className="text-base font-bold text-ink-strong">{m.unit(num(stats.buckets[hover].count))}</p>
                       <p className="text-xs text-muted">
                         {fullLabel(stats.buckets[hover].start, granularity)}
                         {stats.buckets[hover].current && ' (لحد هسي)'}
@@ -242,7 +298,7 @@ export default function CompletedChart() {
                       <span key={b.start} className="relative h-4 flex-1">
                         {show && (
                           <span
-                            className={`absolute left-1/2 -translate-x-1/2 whitespace-nowrap ${step ? '' : 'hidden md:inline'}`}
+                            className={`absolute whitespace-nowrap ${edge(i)} ${step ? '' : 'hidden md:inline'}`}
                           >
                             {b.current && granularity === 'day'
                               ? 'اليوم'
