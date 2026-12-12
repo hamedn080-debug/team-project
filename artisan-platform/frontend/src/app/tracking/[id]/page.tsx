@@ -5,8 +5,8 @@ import { io } from 'socket.io-client';
 import { api, API_ORIGIN } from '@/lib/api';
 
 const STATUS_LABEL: Record<string, string> = {
-  SEARCHING: 'نبحث عن أفضل ثلاثة حرفيين',
-  URGENT: 'طلب عاجل: توسيع البحث',
+  SEARCHING: 'نبحث عن حرفي متاح لطلبك',
+  URGENT: 'طلب عاجل: ما زلنا نبحث عن حرفي متاح',
   MATCHED: 'تم قبول الطلب',
   COMPLETED: 'اكتملت الخدمة',
   CANCELLED: 'أُلغي الطلب بعد 15 دقيقة بلا قبول',
