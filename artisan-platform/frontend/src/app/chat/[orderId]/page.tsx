@@ -759,21 +759,51 @@ function ChatContent() {
         </section>
       )}
 
-      <div className="flex-1 px-4 overflow-y-auto">
-        {messages.map((m, i) => (
-          <div
-            key={m.id || i}
-            className={`p-2 my-1 rounded-lg max-w-[70%] ${
-              m.system
-                ? 'bg-amber-50 text-amber-900 mx-auto text-center text-sm'
-                : m.senderId === user.id
-                  ? 'bg-primary text-white mr-auto'
-                  : 'bg-card border border-line text-ink ml-auto'
-            }`}
-          >
-            {m.text}
-          </div>
-        ))}
+      <div className="flex-1 overflow-y-auto bg-surface px-3 py-2">
+        {messages.map((m, i) => {
+          const at = m.createdAt ? new Date(m.createdAt) : null;
+          const prev = messages[i - 1];
+          const day = at ? at.toLocaleDateString('ar-SD', { day: 'numeric', month: 'long', timeZone: 'Africa/Khartoum' }) : '';
+          const prevDay =
+            prev?.createdAt
+              ? new Date(prev.createdAt).toLocaleDateString('ar-SD', { day: 'numeric', month: 'long', timeZone: 'Africa/Khartoum' })
+              : '';
+          const time = at ? at.toLocaleTimeString('ar-SD', { hour: 'numeric', minute: '2-digit', timeZone: 'Africa/Khartoum' }) : '';
+          const mine = !m.system && m.senderId === user.id;
+          return (
+            <div key={m.id || i}>
+              {/* فاصل اليوم */}
+              {day && day !== prevDay && (
+                <p className="my-3 text-center">
+                  <span className="rounded-full bg-sand/70 px-3 py-0.5 text-[11px] text-muted">{day}</span>
+                </p>
+              )}
+              {m.system ? (
+                // رسالة المنصة: سطر صغير في النص، ما فقاعة
+                <p className="mx-auto my-2 max-w-[85%] text-center text-xs leading-5 text-muted">
+                  <span className="text-gold">●</span> {m.text}
+                  {time && <span className="block text-[10px] opacity-70">{time}</span>}
+                </p>
+              ) : (
+                <div className={`my-1 flex ${mine ? 'justify-start' : 'justify-end'}`}>
+                  <div
+                    className={`max-w-[78%] px-3 pb-1 pt-1.5 shadow-sm ${
+                      mine
+                        ? 'bg-[#dcefe5] text-ink'
+                        : 'border border-line bg-card text-ink'
+                    }`}
+                    // ركن مدبّب من ناحية المرسل (رسائلي يمين، الطرف التاني شمال)
+                    style={{ borderRadius: mine ? '18px 0 18px 18px' : '0 18px 18px 18px' }}
+                  >
+                    {!mine && m.senderName && <p className="text-[11px] font-bold text-accent">{m.senderName}</p>}
+                    <p className="whitespace-pre-wrap break-words text-[15px] leading-6">{m.text}</p>
+                    {time && <p className={`text-[10px] text-muted text-left`}>{time}</p>}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
         {messages.length === 0 && <p className="text-center text-muted py-6 text-sm">لا توجد رسائل بعد</p>}
       </div>
 
