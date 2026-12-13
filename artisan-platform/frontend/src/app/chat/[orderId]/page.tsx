@@ -505,7 +505,7 @@ function ChatContent() {
               <button
                 onClick={cancelRequest}
                 disabled={busy}
-                className="w-full bg-card border border-rose-300 text-rose-700 py-2 rounded-lg disabled:opacity-50"
+                className="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-2 rounded-lg disabled:opacity-50"
               >
                 إلغاء الطلب
               </button>
