@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import { io } from "socket.io-client";
 import { api, API_ORIGIN } from "@/lib/api";
@@ -38,7 +39,10 @@ export default function ArtisanBell() {
   const toast = useToast();
   const [offers, setOffers] = useState<Offer[]>([]);
   const [open, setOpen] = useState(false);
+  const [panelTop, setPanelTop] = useState(64);
   const [busyId, setBusyId] = useState<string | null>(null);
+  // مكان الجرس في رأس الصفحة (لو الصفحة حاطة <span data-bell-slot />)، وإلا يظهر ثابت فوق الشاشة.
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
 
   // نقرأ الدور من التخزين المحلي في كل عرض (يتغيّر بعد الدخول/الخروج)، وعلى السيرفر نعتبره غير حرفي.
   const isArtisan = useSyncExternalStore(subscribeStorage, readIsArtisan, () => false);
@@ -69,6 +73,16 @@ export default function ArtisanBell() {
       socket.disconnect();
     };
   }, [isArtisan, load]);
+
+  useEffect(() => {
+    if (!isArtisan) return;
+    const find = () => setSlot(document.querySelector<HTMLElement>("[data-bell-slot]"));
+    find();
+    // الصفحة ممكن ترسم رأسها بعد شوية (بعد تحميل البيانات)، فبنراقب التغييرات.
+    const observer = new MutationObserver(find);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [isArtisan, pathname]);
 
   if (
     !isArtisan ||
@@ -108,13 +122,35 @@ export default function ArtisanBell() {
 
   const count = offers.length;
 
+  const bellButton = (
+        <button
+      type="button"
+      onClick={(e) => {
+        // القائمة تفتح تحت الجرس مباشرة، وين ما كان مكانه
+        setPanelTop(e.currentTarget.getBoundingClientRect().bottom + 8);
+        setOpen((v) => !v);
+      }}
+      aria-label={count ? `الطلبات الواردة: ${count}` : "الطلبات الواردة"}
+      aria-expanded={open}
+      className={`relative flex items-center justify-center rounded-full border border-line bg-card ${
+        slot ? "h-9 w-9 text-lg" : "h-11 w-11 text-xl shadow-lg"
+      }`}
+    >
+      <span className={count ? "animate-pulse" : ""}>🔔</span>
+      {count > 0 && (
+        <span className="absolute -top-1.5 -left-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[11px] font-bold text-white">
+          {count > 99 ? "99+" : count}
+        </span>
+      )}
+    </button>
+  );
+
   return (
     <>
       {open && <div className="fixed inset-0 z-40" aria-hidden onClick={() => setOpen(false)} />}
-
-      <div className="fixed bottom-24 right-5 z-50 flex flex-col items-end gap-3" dir="ltr">
-        {open && (
-          <div dir="rtl" className="animate-fade-up w-[min(22rem,calc(100vw-2.5rem))] rounded-2xl border border-line bg-card p-3 shadow-xl">
+      {open && (
+        <div>
+          <div dir="rtl" style={{ top: panelTop }} className="animate-fade-up fixed left-3 z-50 w-[min(22rem,calc(100vw-1.5rem))] rounded-2xl border border-line bg-card p-3 shadow-xl">
             <div className="mb-2 flex items-center justify-between">
               <h2 className="font-bold text-ink-strong">الطلبات الواردة ({count})</h2>
               <button
@@ -157,23 +193,9 @@ export default function ArtisanBell() {
               {count === 0 && <p className="py-6 text-center text-sm text-muted">ما في طلبات جديدة هسي</p>}
             </div>
           </div>
-        )}
-
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          aria-label={count ? `الطلبات الواردة: ${count}` : "الطلبات الواردة"}
-          aria-expanded={open}
-          className="relative flex h-14 w-14 items-center justify-center rounded-full border border-line bg-card text-2xl shadow-lg"
-        >
-          <span className={count ? "animate-pulse" : ""}>🔔</span>
-          {count > 0 && (
-            <span className="absolute -top-1 -left-1 flex h-6 min-w-6 items-center justify-center rounded-full bg-rose-600 px-1.5 text-xs font-bold text-white">
-              {count > 99 ? "99+" : count}
-            </span>
-          )}
-        </button>
-      </div>
+        </div>
+      )}
+      {slot ? createPortal(bellButton, slot) : <div className="fixed left-3 top-3 z-50" dir="ltr">{bellButton}</div>}
     </>
   );
 }

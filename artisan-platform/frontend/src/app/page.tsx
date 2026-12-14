@@ -178,6 +178,7 @@ export default function HomePage() {
             {user ? (
               <>
                 <span className={styles.welcome}>مرحباً، {user.fullName}</span>
+                {user.role === 'ARTISAN' && <span data-bell-slot className="inline-flex" />}
                 <button
                   onClick={() => {
                     if (user.role === 'ADMIN') router.push('/admin');
