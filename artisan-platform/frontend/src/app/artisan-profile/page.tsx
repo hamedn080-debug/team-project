@@ -183,9 +183,12 @@ export default function ArtisanProfilePage() {
       {/* رأس موحّد: عنوان بنّي داكن + زر ثانوي محدّد */}
       <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-ink-strong">ملف الحرفي</h1>
-        <button onClick={() => router.push('/artisan-dashboard')} className="rounded-xl border border-line bg-card px-3 py-1.5 text-sm text-ink">
-          لوحة الطلبات
-        </button>
+        <div className="flex items-center gap-3">
+          <span data-bell-slot className="inline-flex" />
+          <button onClick={() => router.push('/artisan-dashboard')} className="rounded-xl border border-line bg-card px-3 py-1.5 text-sm text-ink">
+            لوحة الطلبات
+          </button>
+        </div>
       </header>
 
       {message && <p className="mb-4 rounded-2xl border border-line bg-card p-3 text-sm text-ink">{message}</p>}

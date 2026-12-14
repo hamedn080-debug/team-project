@@ -96,7 +96,8 @@ export default function ArtisanDashboard() {
       {/* رأس موحّد: عنوان بنّي داكن + أزرار ثانوية محدّدة + زر خطر للخروج */}
       <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-ink-strong">لوحة الحرفي</h1>
-        <div className="flex flex-wrap gap-3 text-sm">
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <span data-bell-slot className="inline-flex" />
           <button onClick={() => router.push('/artisan-profile')} className="rounded-xl border border-line bg-card px-3 py-1.5 text-sm text-ink">ملفي</button>
           <button onClick={() => { localStorage.clear(); router.push('/login'); }} className="rounded-xl bg-rose-600 px-3 py-1.5 text-sm text-white">
             خروج
