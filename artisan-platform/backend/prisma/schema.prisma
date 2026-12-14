@@ -78,8 +78,6 @@ model ServiceRequest {
   paymentClaimedAt   DateTime?
   // تأكيد الحرفي أنه استلم المبلغ
   paymentConfirmedAt DateTime?
-  // عمود قديم من حساب الضمان الملغى، لم يعد مستخدماً
-  guaranteeReleaseAt DateTime?
   settledAt          DateTime?
   // الإلغاء: PRICE_DISAGREEMENT (عدم اتفاق على السعر، لا يؤثر على ثقة الحرفي) | ADMIN
   cancelKind         String    @default("")
