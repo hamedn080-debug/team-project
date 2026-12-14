@@ -2,6 +2,7 @@
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { io } from 'socket.io-client';
+import RequestDetails from '@/components/RequestDetails';
 import { api, API_ORIGIN } from '@/lib/api';
 
 type Proposal = {
@@ -421,6 +422,8 @@ function ChatContent() {
         <h1 className="font-bold text-white">المحادثة والتسوية</h1>
         <span className="text-sm w-10" />
       </header>
+
+      <RequestDetails requestId={String(orderId)} />
 
       {cancelled && (
         <section className="bg-rose-50 border border-rose-200 text-rose-800 mx-4 mt-4 p-4 rounded-2xl text-sm space-y-1">

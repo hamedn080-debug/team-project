@@ -50,6 +50,17 @@ export async function uploadPhotoObject(buffer: Buffer, mimeType: string, artisa
   return objectPath;
 }
 
+// صور المشكلة في نفس حاوية الصور، تحت مجلد requests/<رقم الطلب>/
+export async function uploadRequestPhotoObject(buffer: Buffer, mimeType: string, requestId: string): Promise<string> {
+  const ext = PHOTO_EXT_BY_MIME[mimeType] || 'jpg';
+  const objectPath = `requests/${requestId}/${randomUUID()}.${ext}`;
+  const { error } = await getClient()
+    .storage.from(photoBucket())
+    .upload(objectPath, buffer, { contentType: mimeType, upsert: false });
+  if (error) throw new Error(error.message);
+  return objectPath;
+}
+
 export async function removePhotoObject(objectPath: string): Promise<void> {
   if (!objectPath) return;
   try {

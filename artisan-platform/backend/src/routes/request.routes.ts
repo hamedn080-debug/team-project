@@ -19,7 +19,8 @@ import {
   SettlementError,
   SettlementState,
 } from '../services/settlement';
-import { uploadReceipt } from '../utils/upload';
+import { uploadPhoto, uploadReceipt } from '../utils/upload';
+import { createSignedPhotoUrl, uploadRequestPhotoObject } from '../utils/storage';
 import { listMessages, systemMessage } from '../services/chat';
 import { getRequestReviews, submitReview } from '../services/reviews';
 import { getRequestDispute, openDispute } from '../services/disputes';
@@ -167,6 +168,86 @@ router.get('/:id', authenticate, async (req: AuthRequest, res: Response) => {
     });
   } catch (err: any) {
     res.status(500).json({ error: 'تعذر جلب الطلب', details: err.message });
+  }
+});
+
+const MAX_REQUEST_PHOTOS = 4;
+
+// العميل يرفع صور المشكلة لطلبه (حتى 4 صور) طالما الطلب ما اتقفل.
+router.post(
+  '/:id/photos',
+  authenticate,
+  requireRole('CLIENT'),
+  (req, res, next) => {
+    uploadPhoto.array('photos', MAX_REQUEST_PHOTOS)(req, res, (err: any) => {
+      if (err) {
+        const msg =
+          err.code === 'LIMIT_FILE_SIZE'
+            ? 'حجم الصورة كبير، الحد 2 ميجابايت'
+            : err.code === 'LIMIT_UNEXPECTED_FILE'
+              ? `الحد الأقصى ${MAX_REQUEST_PHOTOS} صور`
+              : err.message || 'تعذر رفع الصور';
+        return res.status(400).json({ error: msg });
+      }
+      next();
+    });
+  },
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const id = String(req.params.id);
+      const files = (req.files as Express.Multer.File[]) || [];
+      if (!files.length) return res.status(400).json({ error: 'اختر صورة للرفع' });
+
+      const request = await prisma.serviceRequest.findUnique({
+        where: { id },
+        include: { _count: { select: { photos: true } } },
+      });
+      if (!request || request.clientId !== req.userId) return res.status(404).json({ error: 'الطلب غير موجود' });
+      if (!['SEARCHING', 'URGENT', 'MATCHED'].includes(request.status)) {
+        return res.status(400).json({ error: 'ما بتقدر تضيف صور لطلب منتهي' });
+      }
+      if (request._count.photos + files.length > MAX_REQUEST_PHOTOS) {
+        return res.status(400).json({ error: `الحد الأقصى ${MAX_REQUEST_PHOTOS} صور للطلب` });
+      }
+
+      for (const file of files) {
+        const storagePath = await uploadRequestPhotoObject(file.buffer, file.mimetype, id);
+        await prisma.requestPhoto.create({ data: { requestId: id, storagePath } });
+      }
+      res.status(201).json({ message: 'تم رفع الصور', count: files.length });
+    } catch (err: any) {
+      res.status(500).json({ error: 'تعذر حفظ الصور', details: String(err?.message || err).slice(0, 200) });
+    }
+  }
+);
+
+// صور المشكلة: للعميل صاحب الطلب، والحرفي بعد ما يقبل الطلب، والإدارة.
+router.get('/:id/photos', authenticate, async (req: AuthRequest, res: Response) => {
+  try {
+    const id = String(req.params.id);
+    const request = await prisma.serviceRequest.findUnique({
+      where: { id },
+      include: { photos: { orderBy: { createdAt: 'asc' } } },
+    });
+    if (!request) return res.status(404).json({ error: 'الطلب غير موجود' });
+
+    const profile =
+      req.role === 'ARTISAN' ? await prisma.artisanProfile.findUnique({ where: { userId: req.userId } }) : null;
+    const allowed =
+      request.clientId === req.userId ||
+      (profile && request.artisanId === profile.id) ||
+      req.role === 'ADMIN';
+    if (!allowed) return res.status(403).json({ error: 'الصور بتظهر للحرفي بعد قبول الطلب' });
+
+    const photos = await Promise.all(
+      request.photos.map(async (photo) => ({
+        id: photo.id,
+        url: await createSignedPhotoUrl(photo.storagePath).catch(() => ''),
+      }))
+    );
+    res.json({ photos: photos.filter((photo) => photo.url) });
+  } catch (err: any) {
+    res.status(500).json({ error: 'تعذر جلب الصور', details: err.message });
   }
 });
 
