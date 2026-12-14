@@ -88,6 +88,8 @@ model ServiceRequest {
   cancelledAt        DateTime?
   createdAt          DateTime  @default(now())
   matchedAt          DateTime?
+  // صور المشكلة يرفعها العميل مع الطلب، وتظهر للحرفي بعد ما يقبل الطلب
+  photos             RequestPhoto[]
 
   client     User             @relation(fields: [clientId], references: [id])
   artisan    ArtisanProfile?  @relation(fields: [artisanId], references: [id])
@@ -278,4 +280,15 @@ model PwaInstall {
   userId    String   @unique
   createdAt DateTime @default(now())
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// صورة للمشكلة يرفعها العميل مع الطلب (محفوظة في Supabase Storage، خاصة بالطرفين والإدارة)
+model RequestPhoto {
+  id          String         @id @default(uuid())
+  requestId   String
+  request     ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  storagePath String
+  createdAt   DateTime       @default(now())
+
+  @@index([requestId])
 }
